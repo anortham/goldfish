@@ -200,6 +200,37 @@ function createSearchTokenizer() {
   return tokenizer
 }
 
+/** Quote the strongest matching source passage, including stem and prefix hits. */
+export function explainMatch(checkpoint: Checkpoint, query: string): Checkpoint['match'] {
+  const tokenizer = createSearchTokenizer()
+  const terms = tokenizer.tokenize(query)
+  const { id, ...fields } = toSearchDocument(checkpoint, '')
+  let best: Checkpoint['match']
+  let bestScore = 0
+  for (const [field, text] of Object.entries(fields)) {
+    if (!text) continue
+    const words = tokenizer.tokenize(text)
+    const score = terms.filter(term => words.some(word => word.startsWith(term))).length
+    if (score <= bestScore) continue
+    bestScore = score
+    const exact = text.toLowerCase().indexOf(query.toLowerCase())
+    let position = exact
+    if (position < 0) {
+      for (const part of text.matchAll(/\S+/g)) {
+        if (tokenizer.tokenize(part[0]).some(word => terms.some(term => word.startsWith(term)))) {
+          position = part.index
+          break
+        }
+      }
+    }
+    const start = Math.max(0, position - 65)
+    const end = start + 180
+    const passage = (start ? '…' : '') + text.slice(start, end).replace(/\s+/g, ' ') + (text.length > end ? '…' : '')
+    best = { field, passage }
+  }
+  return best
+}
+
 function queryTerms(query: string): string[] {
   const { versions, rest } = splitVersions(query)
   const words = rest.replace(COMPOUND_SEPARATOR, ' ').split(/\s+/).filter(word => /\w/.test(word))

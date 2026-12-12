@@ -757,7 +757,7 @@ describe('Brief updates', () => {
     ).rejects.toThrow(/invalid.*status/i);
   });
 
-  it('checks all unchecked boxes when status transitions to completed', async () => {
+  it('preserves the task record when status transitions to completed', async () => {
     await updateBrief(TEST_DIR, 'test-brief', {
       content: '## Tasks\n- [ ] First task\n- [x] Already done\n- [ ] Third task'
     });
@@ -765,7 +765,8 @@ describe('Brief updates', () => {
     await updateBrief(TEST_DIR, 'test-brief', { status: 'completed' });
 
     const brief = await getBrief(TEST_DIR, 'test-brief');
-    expect(brief!.content).toBe('## Tasks\n- [x] First task\n- [x] Already done\n- [x] Third task');
+    expect(brief!.status).toBe('completed');
+    expect(brief!.content).toBe('## Tasks\n- [ ] First task\n- [x] Already done\n- [ ] Third task');
   });
 
   it('does not modify checkboxes when status is not completed', async () => {

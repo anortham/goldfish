@@ -99,6 +99,10 @@ export async function handleCheckpoint(args: CheckpointArgs, observed?: Observed
   const evidence = coerceArray(args.evidence);
   const symbols = coerceArray(args.symbols);
   const unknowns = coerceArray(args.unknowns);
+  const supersedes = coerceArray(args.supersedes);
+  if (args.supersedes !== undefined && !supersedes) {
+    throw new Error('supersedes must be an array of checkpoint IDs');
+  }
 
   const descriptionFile = args.description_file;
   if (description && descriptionFile) {
@@ -132,6 +136,7 @@ export async function handleCheckpoint(args: CheckpointArgs, observed?: Observed
     ...(impact ? { impact } : {}),
     ...(evidence ? { evidence } : {}),
     ...(symbols ? { symbols } : {}),
+    ...(supersedes ? { supersedes } : {}),
     ...(next ? { next } : {}),
     ...(confidence !== undefined ? { confidence: Number(confidence) } : {}),
     ...(unknowns ? { unknowns } : {}),
@@ -150,6 +155,9 @@ export async function handleCheckpoint(args: CheckpointArgs, observed?: Observed
     lines.push(`Saved: ${checkpoint.filePath} — include this file in your git commit.`);
   }
   lines.push(`Time: ${checkpoint.timestamp}`);
+  if (checkpoint.supersedes) {
+    lines.push(`Supersedes: ${checkpoint.supersedes.join(', ')}`);
+  }
 
   if (git?.branch || git?.commit) {
     const branch = git.branch || '?';

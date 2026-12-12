@@ -3,6 +3,7 @@
  */
 
 export interface Checkpoint {
+  match?: { field: string; passage: string };
   id: string;             // checkpoint_{hash} unique identifier
   timestamp: string;      // ISO 8601 UTC
   description: string;    // Markdown body
@@ -14,6 +15,8 @@ export interface Checkpoint {
   impact?: string;
   evidence?: string[];
   symbols?: string[];     // Key symbols touched/affected
+  supersedes?: string[];
+  supersededBy?: string[]; // Derived during recall
   next?: string;          // Follow-up action or open question
   confidence?: number;    // Confidence score (1-5)
   unknowns?: string[];
@@ -32,6 +35,7 @@ export interface Checkpoint {
 
 export interface CheckpointInput {
   description: string;
+  supersedes?: string[];
   type?: 'checkpoint' | 'decision' | 'incident' | 'learning';
   context?: string;
   decision?: string;
@@ -74,6 +78,8 @@ export interface BriefUpdate {
 }
 
 export interface RecallOptions {
+  offset?: number;
+  resume?: boolean;
   workspace?: string;     // Absolute path; "all" is explicit cross-project recall
   since?: string;         // Human-friendly ("2h", "30m", "3d") or ISO 8601 UTC
   days?: number;          // Look back N days (no default — only used when explicitly set)
@@ -122,6 +128,7 @@ export interface BriefRefreshNotice {
 }
 
 export interface RecallResult {
+  total?: number;
   checkpoints: Checkpoint[];
   activeBrief?: Brief | null;
   staleBrief?: StaleBriefNotice | null;
@@ -181,6 +188,7 @@ export interface ScoredCheckpoint {
 
 export interface CheckpointArgs {
   description?: string;
+  supersedes?: string[] | string;
   description_file?: string;
   tags?: string[] | string;
   type?: 'checkpoint' | 'decision' | 'incident' | 'learning';
@@ -197,6 +205,8 @@ export interface CheckpointArgs {
 }
 
 export interface RecallArgs {
+  offset?: number;
+  resume?: boolean;
   workspace?: string;
   limit?: number;
   days?: number;

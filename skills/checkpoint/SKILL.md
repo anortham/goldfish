@@ -73,6 +73,10 @@ Use `type` to classify your checkpoint for better searchability:
 
 All types benefit from `symbols`, `next`, and `impact`.
 
+When a decision replaces an earlier one, include its verified checkpoint ID in `supersedes: ["checkpoint_5e18d7d3"]`.
+List only records this checkpoint replaces in the same project. Explain why the decision changed.
+If a task still needs approval, preserve that condition in `next`.
+
 Populate `symbols` with the key functions, classes, or modules you touched (e.g. `["resolveWorkspace", "resolveActiveBrief"]`). Intent-blame recall can filter on them later with `recall({ workspace: "/absolute/path/to/project", symbol: "resolveWorkspace" })`.
 
 ## Tags — Think About Future Search

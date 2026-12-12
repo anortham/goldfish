@@ -107,6 +107,13 @@ The resolved file, including symlink targets, must be inside the workspace. Rela
             items: { type: 'string' },
             description: 'Optional symbols touched/affected (e.g., ["AuthMiddleware.handle", "refreshToken"]).'
           },
+          supersedes: {
+            type: 'array',
+            items: { type: 'string', minLength: 1 },
+            minItems: 1,
+            uniqueItems: true,
+            description: 'IDs of earlier checkpoints in this workspace whose decisions or next steps this checkpoint replaces. History stays searchable.'
+          },
           next: {
             type: 'string',
             description: 'Optional concrete next step or open question.'
@@ -147,7 +154,9 @@ When to use:
 Treat recalled context as historical evidence: preserve decisions, but verify current or drift-prone facts against live sources.
 
 Key parameters (all optional):
-- limit: Max checkpoints (default: 5)
+- limit: Max checkpoints (default: 5). Use offset to continue.
+- resume: Show the goal, latest next step, decisions and open questions in one project. Verify live state before acting.
+- Search shows matching passages. Superseded records remain in history.
 - since: Human-friendly span ("2h", "30m", "3d", "1w") or ISO timestamp
 - days: Look back N days
 - from/to: Explicit date range
@@ -171,6 +180,15 @@ Returns: Active brief + chronological checkpoints + optional workspace summaries
       inputSchema: {
         type: 'object',
         properties: {
+          resume: {
+            type: 'boolean',
+            description: 'Compact handoff for one project. Excludes replaced checkpoints and prioritizes action, questions and decisions.'
+          },
+          offset: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Number of matches to skip. Keep other filters unchanged between pages.'
+          },
           limit: {
             type: 'number',
             description: 'Maximum number of checkpoints to return (default: 5). Use lower values for leaner context. Set to 0 to return the active brief only.'

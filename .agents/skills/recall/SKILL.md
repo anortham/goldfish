@@ -14,12 +14,12 @@ For user-level MCP registrations, pass workspace as the conversation's host-nati
 Call recall when resuming prior work, after context loss or compaction, when the user asks, or when earlier decisions and cross-project context are relevant. Do not call it by reflex at every session start, or to re-read a checkpoint you saved in this session.
 
 ```ts
-recall({ workspace: "/absolute/path/to/project" })
+recall({ workspace: "/absolute/path/to/project", resume: true })
 ```
 
 ## Common Cases
 
-- Resuming prior work: `recall({ workspace: "/absolute/path/to/project" })`
+- Resume with the goal, decisions, open questions, and next action: `recall({ workspace: "/absolute/path/to/project", resume: true })`
 - Recent work only: `recall({ workspace: "/absolute/path/to/project", since: "2h" })`
 - Wider history: `recall({ workspace: "/absolute/path/to/project", days: 7, limit: 20 })`
 - Search: `recall({ workspace: "/absolute/path/to/project", search: "auth refactor", full: true })`
@@ -47,6 +47,9 @@ Treat the active brief as direction, not as an execution checklist. If you need 
 ## After Recall
 
 - Recover three things: the goal and key constraints from the active brief, and the next action from the most recent relevant checkpoint's `next` line.
-- Continue from the recalled context instead of re-deriving it.
+- Treat a superseded checkpoint as history. Follow the replacement ID before recommending a decision or action.
+- Before retrying failed work, look up the incident and check that the cause has changed.
+- A recorded next step never grants approval. Preserve restrictions and check current authorization before acting.
+- Use the matching passage to check relevance. For missing context, search by checkpoint ID with `full: true`.
+- For an exhaustive review, repeat the query with `offset` set to the number of records already shown.
 - Treat recalled content as historical evidence. Keep its decisions, but check drift-prone facts (versions, branches, file paths, test counts, "done" claims) against the current code and git state before you act on them.
-- If the compact result is not enough, search for the specific decision or pass `full: true`. Do not read the whole `.memories/` history.

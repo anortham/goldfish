@@ -48,9 +48,9 @@ export async function getGitContext(cwd?: string): Promise<GitContext> {
   const [branchOut, commitOut, unstagedOut, stagedOut, untrackedOut] = await Promise.all([
     runGit(['rev-parse', '--abbrev-ref', 'HEAD'], cwd),
     runGit(['rev-parse', '--short', 'HEAD'], cwd),
-    runGit(['diff', '--name-only'], cwd),
-    runGit(['diff', '--cached', '--name-only'], cwd),
-    runGit(['ls-files', '--others', '--exclude-standard'], cwd)
+    runGit(['diff', '--name-only', '-z'], cwd),
+    runGit(['diff', '--cached', '--name-only', '-z'], cwd),
+    runGit(['ls-files', '--others', '--exclude-standard', '-z'], cwd)
   ]);
 
   const branch = branchOut?.trim() || undefined;
@@ -59,7 +59,7 @@ export async function getGitContext(cwd?: string): Promise<GitContext> {
   const filesSet = new Set<string>();
   for (const out of [unstagedOut, stagedOut, untrackedOut]) {
     if (out === null) continue;
-    for (const file of out.trim().split('\n')) {
+    for (const file of out.split('\0')) {
       if (file && !EXCLUDED_PREFIXES.some(prefix => file.startsWith(prefix))) {
         filesSet.add(file);
       }

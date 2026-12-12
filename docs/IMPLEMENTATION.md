@@ -252,8 +252,19 @@ The rule was recalibrated three times: aggressive language caused overuse (100+ 
 **Recall flow:**
 1. Load markdown checkpoints from `.memories/` and build compact retrieval digests.
 2. When `search` is supplied, run an Orama BM25 query with field-weighted ranking (checkpoint ID, description body, structured fields, tags, git metadata). Dotted versions index as whole terms, and words joined by `-` or `_` also index as their parts. Checkpoints that contain every query word come first; when none do, results rank by the number of query words matched, then by score.
-3. Present compact search descriptions by default; `full: true` returns the original markdown body and metadata.
+3. Quote a matching passage from the indexed fields. Use the search tokenizer to recognize prefixes and word stems.
 4. Aggregate the active brief and (when `workspace: "all"`) results from peer projects discovered through the registry.
+
+### Handoff and history
+
+- Store `supersedes` on the new checkpoint. Require distinct, unambiguous IDs in that workspace.
+- Derive `supersededBy` before filtering. Date searches include later replacements when checking the status of older records.
+- For `resume: true`, skip replaced records and use the active brief unless the caller specifies a brief ID.
+- Prioritize the latest action, open questions and decisions. Only the latest action appears in resume mode.
+- Flag actions older than seven days. Preserve complete actions even when the first result exceeds the full text budget.
+- Count matches after filtering, ranking and cross-project deduplication. Apply `offset` before `limit`.
+- The continuation offset counts displayed records. Use fixed time bounds for a report that spans multiple pages.
+- A brief status change preserves the original checklist. Only explicit content edits change it.
 
 Agents call `recall()` when resuming prior work or when earlier decisions matter. Users can also invoke `/recall` for targeted queries (search, cross-project, time ranges).
 

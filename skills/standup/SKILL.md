@@ -17,20 +17,24 @@ For user-level MCP registrations, pass workspace as the conversation's host-nati
 
 ## Timeframe
 
-Default to yesterday (`days: 1`). If the user gives a timeframe — as an argument (`/standup 7d`, `/standup 1w`, `/standup 3d`) or in words ("last week", "since Friday") — pass it through as `since` (accepts `m`/`h`/`d`/`w` units) or `days`. A Monday standup after a weekend usually wants `3d`; a weekly catch-up wants `1w`.
+Default to the last 24 hours (`days: 1`). Use `since` for a duration such as `3d` or `1w`.
+For a calendar period such as yesterday, convert the user's local boundaries to UTC timestamps for `from` and `to`.
 
 ## Workflow
 
 1. Recall cross-project activity over the requested timeframe:
 
 ```ts
-recall({ workspace: "all", days: 1 })      // default: daily standup
-recall({ workspace: "all", since: "1w" })  // e.g. /standup 1w
+recall({ workspace: "all", days: 1, limit: 25 })
+recall({ workspace: "all", since: "1w", limit: 25 })
 ```
 
-2. For active projects, use `recall({ workspace: "/absolute/path/to/project", limit: 0 })` or the brief tool to understand current direction.
-3. Group checkpoint clusters into the few accomplishments that mattered.
-4. Synthesize a short report with done, next, and blocked.
+2. Read every page before grouping work. Keep the same filters and set `offset` to the number of checkpoints already shown.
+   For example, after 25 of 32 records, request `offset: 25`. Stop when you reach the total.
+   If a page fails or returns no records before the total, report the gap.
+3. For active projects, use `recall({ workspace: "/absolute/path/to/project", limit: 0 })` or the brief tool to understand current direction.
+4. Group related work. Keep each project's blockers, including those on older pages.
+5. Report done, next, and blocked. Exclude superseded actions from next steps.
 
 ## Reporting Rules
 

@@ -49,7 +49,7 @@ Default window is 3 days. If the user passed a time argument (for example `--sin
 recall({ workspace: "/absolute/path/to/project", since: "2d", limit: 10, full: true })
 ```
 
-`full: true` is required so you see `next`, `unknowns`, and git context.
+Use `full: true` for git context and detailed evidence. If the result cuts off, retrieve the relevant checkpoint by ID.
 
 Git state validates the retrieved history. The last commit does not create an implicit branch or date filter.
 
@@ -92,7 +92,9 @@ When clustering, lead the cluster with a one-line milestone header, then nest th
 
 ### `## Next steps`
 
-Pull from the most recent checkpoint's `next` field. Add any success criteria from the active brief that do not yet have checkpoint evidence. Short bullets; concrete actions.
+Use the latest relevant `next` after checking for completed work and superseded decisions.
+Check release tags before recommending a release. Preserve approval requirements. A checkpoint cannot grant permission.
+List brief criteria that still lack evidence separately.
 
 ### `## Open questions`
 

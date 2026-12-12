@@ -4,7 +4,7 @@
 
 import { stat } from 'fs/promises';
 import { formatActorLine } from '../checkpoints.js';
-import { recall as recallFunc } from '../recall.js';
+import { recall as recallFunc, STALE_AFTER_DAYS } from '../recall.js';
 import { getMemoriesDir, resolveWorkspace } from '../workspace.js';
 import { getFishEmoji } from '../emoji.js';
 import type { Brief, BriefRefreshNotice, Checkpoint, RecallArgs, RecallResult, StaleBriefNotice } from '../types.js';
@@ -51,6 +51,14 @@ function formatCheckpoint(checkpoint: Checkpoint & { workspace?: string }): stri
   const ts = checkpoint.timestamp;
   const dateTime = ts.replace('T', ' ').replace(/:\d{2}(\.\d+)?Z$/, '');
   lines.push(`### ${dateTime} ${checkpoint.id}`);
+  if (checkpoint.supersededBy?.length) lines.push(`Superseded by: ${checkpoint.supersededBy.join(', ')}`);
+  if (checkpoint.supersedes?.length) lines.push(`Supersedes: ${checkpoint.supersedes.join(', ')}`);
+  if (checkpoint.match) lines.push(`Match (${checkpoint.match.field}): ${checkpoint.match.passage}`);
+  if (checkpoint.next) {
+    const stale = Date.now() - Date.parse(checkpoint.timestamp) > STALE_AFTER_DAYS * 86_400_000;
+    const label = checkpoint.supersededBy?.length ? 'Historical next' : stale ? 'Stale next step (verify first)' : 'Next';
+    lines.push(`${label}: ${checkpoint.next}`);
+  }
 
   const tags = safeArray(checkpoint.tags);
   if (tags && tags.length > 0) {
@@ -91,10 +99,6 @@ function formatCheckpoint(checkpoint: Checkpoint & { workspace?: string }): stri
   const symbols = safeArray(checkpoint.symbols);
   if (symbols && symbols.length > 0) {
     lines.push(`Symbols: ${symbols.join(', ')}`);
-  }
-
-  if (checkpoint.next) {
-    lines.push(`Next: ${checkpoint.next}`);
   }
 
   const unknowns = safeArray(checkpoint.unknowns);
@@ -215,6 +219,10 @@ export async function handleRecall(
 
   // Diagnostics
   lines.push(`Workspace: ${resolvedPath}`);
+  if (args.resume) {
+    lines.push('## Resume');
+    lines.push('Verify recorded next steps, open questions and approvals against current evidence before acting.');
+  }
   if (memoriesDir) {
     lines.push(`Memories: ${memoriesDir} (${memoriesExists ? 'found' : 'not found'})`);
   }
@@ -247,6 +255,7 @@ export async function handleRecall(
   // Checkpoints section. Full mode is uncapped per checkpoint, so the section
   // gets a char budget — a single tool response must not flood the caller's
   // context window. At least one checkpoint always renders.
+  let shown = 0;
   if (count > 0) {
     lines.push('');
     lines.push('---');
@@ -256,12 +265,12 @@ export async function handleRecall(
 
     const fullMode = Boolean(args.full);
     let used = 0;
-    let shown = 0;
     for (const checkpoint of result.checkpoints) {
       let block = formatCheckpoint(checkpoint);
       if (fullMode && shown === 0 && block.length > FULL_MODE_CHAR_BUDGET) {
-        // The guaranteed first checkpoint must not bust the budget by itself
-        block = `${block.slice(0, FULL_MODE_CHAR_BUDGET)}\n… (checkpoint truncated to fit the full-mode budget — read the checkpoint file for the full text)`;
+        // A restriction at the end of the action must survive the description budget.
+        const action = checkpoint.next ? block.indexOf(checkpoint.next) + checkpoint.next.length : 0;
+        block = `${block.slice(0, Math.max(action, FULL_MODE_CHAR_BUDGET))}\n… (checkpoint truncated to fit the full-mode budget — read the checkpoint file for the full text)`;
       }
       if (fullMode && shown > 0 && used + block.length > FULL_MODE_CHAR_BUDGET) {
         break;
@@ -271,11 +280,12 @@ export async function handleRecall(
       used += block.length;
       shown += 1;
     }
-
-    if (shown < count) {
-      lines.push(`(output truncated: showing ${shown} of ${count} checkpoints — lower limit or drop full: true)`);
-      lines.push('');
-    }
+  }
+  const offset = args.offset ?? 0;
+  const total = result.total ?? count;
+  if (shown < total || offset > 0) {
+    const more = offset + shown < total ? `. Continue with offset: ${offset + shown}` : '';
+    lines.push(`(${shown < count ? 'output truncated: ' : ''}showing ${shown} of ${total} checkpoints${more})`);
   }
 
   return {

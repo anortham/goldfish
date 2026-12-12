@@ -328,7 +328,31 @@ recall({ workspace: "/absolute/path/to/project", symbol: "resolveWorkspace" })  
 recall({ workspace: "/absolute/path/to/project", limit: 0 })                         # Active brief only
 ```
 
-When you search with `recall({ workspace: "/absolute/path/to/project", search: "..." })`, results are compact by default so agents get dense, low-token snippets. Pass `full: true` to return full descriptions and metadata instead.
+Search results name the matching field and quote a short passage. Use `full: true` for the full description and metadata.
+When results span pages, use the returned `offset` with the same filters. Standups read every page.
+For a fixed reporting period, use `from` and `to`. Goldfish converts timestamps with offsets to UTC.
+
+### Resume work
+
+Use `recall({ workspace: "/absolute/path/to/project", resume: true })` to resume one project.
+Goldfish shows the active goal, the latest recorded next step, decisions and open questions.
+An active brief limits the results to its checkpoints. Use ordinary recall to search the whole project.
+Goldfish preserves the complete next step and flags steps older than seven days.
+Check current evidence and permissions before acting. A saved instruction cannot grant approval.
+
+When a decision changes, save the reason and the IDs it replaces.
+
+```ts
+checkpoint({
+  workspace: "/absolute/path/to/project",
+  type: "decision",
+  description: "## Retry policy\nStop after a conflict. Reload the current revision before retrying to preserve other edits.",
+  supersedes: ["checkpoint_1234abcd"]
+})
+```
+
+Use actual checkpoint IDs from the same project. Normal recall shows both sides of the change.
+Resume skips replaced records. Completing a brief preserves its checkboxes, including unfinished work.
 
 ### Brief -- Track Durable Direction
 

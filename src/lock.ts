@@ -142,6 +142,7 @@ export async function acquireLock(filePath: string): Promise<() => Promise<void>
   const lockData = buildLockData(nonce);
 
   let attempts = 0;
+  let retriedDeletion = false;
 
   while (attempts < MAX_LOCK_ATTEMPTS) {
     try {
@@ -149,6 +150,12 @@ export async function acquireLock(filePath: string): Promise<() => Promise<void>
       await writeFile(lockPath, lockData, { flag: 'wx' });
       return makeRelease(lockPath, nonce);
     } catch (error: any) {
+      // Windows can report EPERM while a previously observed holder finishes unlinking.
+      if (process.platform === 'win32' && error?.code === 'EPERM' && attempts > 0 && !retriedDeletion) {
+        retriedDeletion = true;
+        await new Promise(resolve => setTimeout(resolve, LOCK_RETRY_DELAY_MS));
+        continue;
+      }
       if (!isLockHeldError(error?.code)) {
         // Cannot create the lock at all (permissions / read-only FS). Fail fast.
         throw new Error(

@@ -19,6 +19,27 @@ afterEach(async () => {
 });
 
 describe('Git context', () => {
+  it('preserves Unicode names for staged, unstaged, and untracked files', async () => {
+    repoDir = await mkdtemp(join(tmpdir(), 'git-unicode-'));
+    const git = async (...args: string[]) => {
+      const exit = await Bun.spawn(['git', ...args], {
+        cwd: repoDir!, stdout: 'ignore', stderr: 'ignore'
+      }).exited;
+      expect(exit).toBe(0);
+    };
+    await git('init');
+    await git('config', 'core.quotePath', 'true');
+    await writeFile(join(repoDir, 'café.ts'), 'initial');
+    await git('add', '.');
+    await git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-m', 'init');
+    await writeFile(join(repoDir, '変更.ts'), 'staged');
+    await git('add', '.');
+    await writeFile(join(repoDir, 'café.ts'), 'changed');
+    await writeFile(join(repoDir, 'π.ts'), 'untracked');
+
+    expect((await getGitContext(repoDir)).files).toEqual(['café.ts', 'π.ts', '変更.ts']);
+  });
+
   it('includes untracked files in changed files list', async () => {
     originalCwd = process.cwd();
     repoDir = await mkdtemp(join(tmpdir(), 'git-context-'));

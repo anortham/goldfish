@@ -57,6 +57,16 @@
             },
             "description": "Optional symbols touched/affected (e.g., [\"AuthMiddleware.handle\", \"refreshToken\"])."
           },
+          "supersedes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "uniqueItems": true,
+            "description": "IDs of earlier checkpoints in this workspace whose decisions or next steps this checkpoint replaces. History stays searchable."
+          },
           "next": {
             "type": "string",
             "description": "Optional concrete next step or open question."
@@ -93,10 +103,19 @@
     },
     {
       "name": "recall",
-      "description": "Retrieve prior context from developer memory. Use when you need session history or past work.\n\nWhen to use:\n- Resuming prior work in a new session, or the user invokes /recall\n- After context compaction\n- Searching for past decisions\n- Cross-project standup reports\n\nTreat recalled context as historical evidence: preserve decisions, but verify current or drift-prone facts against live sources.\n\nKey parameters (all optional):\n- limit: Max checkpoints (default: 5)\n- since: Human-friendly span (\"2h\", \"30m\", \"3d\", \"1w\") or ISO timestamp\n- days: Look back N days\n- from/to: Explicit date range\n- search: Query over descriptions, tags, branches, and files\n- type: Checkpoint type\n- tags: All listed tags\n- file: Git file suffix\n- symbol: Exact symbol\n- full: Full descriptions + metadata (default: false)\n- workspace: Absolute path; \"all\" for explicit cross-project recall\n- briefId: Filter by brief\n\nExamples (pass an absolute workspace for current-project calls):\n- recall({ workspace: \"/absolute/path/to/project\" }) - last 5 checkpoints\n- recall({ workspace: \"/absolute/path/to/project\", since: \"2h\" }) - recent history\n- recall({ workspace: \"/absolute/path/to/project\", search: \"auth\", full: true }) - full search results\n- recall({ workspace: \"/absolute/path/to/project\", limit: 0 }) - active brief only\n- recall({ workspace: \"all\", days: 1 }) - cross-project standup\n\nReturns: Active brief + chronological checkpoints + optional workspace summaries.",
+      "description": "Retrieve prior context from developer memory. Use when you need session history or past work.\n\nWhen to use:\n- Resuming prior work in a new session, or the user invokes /recall\n- After context compaction\n- Searching for past decisions\n- Cross-project standup reports\n\nTreat recalled context as historical evidence: preserve decisions, but verify current or drift-prone facts against live sources.\n\nKey parameters (all optional):\n- limit: Max checkpoints (default: 5). Use offset to continue.\n- resume: Show the goal, latest next step, decisions and open questions in one project. Verify live state before acting.\n- Search shows matching passages. Superseded records remain in history.\n- since: Human-friendly span (\"2h\", \"30m\", \"3d\", \"1w\") or ISO timestamp\n- days: Look back N days\n- from/to: Explicit date range\n- search: Query over descriptions, tags, branches, and files\n- type: Checkpoint type\n- tags: All listed tags\n- file: Git file suffix\n- symbol: Exact symbol\n- full: Full descriptions + metadata (default: false)\n- workspace: Absolute path; \"all\" for explicit cross-project recall\n- briefId: Filter by brief\n\nExamples (pass an absolute workspace for current-project calls):\n- recall({ workspace: \"/absolute/path/to/project\" }) - last 5 checkpoints\n- recall({ workspace: \"/absolute/path/to/project\", since: \"2h\" }) - recent history\n- recall({ workspace: \"/absolute/path/to/project\", search: \"auth\", full: true }) - full search results\n- recall({ workspace: \"/absolute/path/to/project\", limit: 0 }) - active brief only\n- recall({ workspace: \"all\", days: 1 }) - cross-project standup\n\nReturns: Active brief + chronological checkpoints + optional workspace summaries.",
       "inputSchema": {
         "type": "object",
         "properties": {
+          "resume": {
+            "type": "boolean",
+            "description": "Compact handoff for one project. Excludes replaced checkpoints and prioritizes action, questions and decisions."
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Number of matches to skip. Keep other filters unchanged between pages."
+          },
           "limit": {
             "type": "number",
             "description": "Maximum number of checkpoints to return (default: 5). Use lower values for leaner context. Set to 0 to return the active brief only."

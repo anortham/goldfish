@@ -385,7 +385,7 @@ describe('Default-mode output trimming', () => {
     await rm(trimDir, { recursive: true, force: true });
   });
 
-  it('truncates long next fields in default mode but not in full mode', async () => {
+  it('preserves complete next fields in both default and full mode', async () => {
     await saveCheckpoint({
       description: 'Next truncation test',
       next: 'n'.repeat(300),
@@ -393,8 +393,7 @@ describe('Default-mode output trimming', () => {
     });
 
     const compact = await recall({ workspace: trimDir, limit: 1 });
-    expect(compact.checkpoints[0]!.next!.length).toBeLessThanOrEqual(140);
-    expect(compact.checkpoints[0]!.next!.endsWith('...')).toBe(true);
+    expect(compact.checkpoints[0]!.next).toBe('n'.repeat(300));
 
     const full = await recall({ workspace: trimDir, limit: 1, full: true });
     expect(full.checkpoints[0]!.next!).toHaveLength(300);
@@ -1062,6 +1061,24 @@ describe('Brief refresh nudge', () => {
 });
 
 describe('Date range filtering', () => {
+  it('scans UTC directories when offsets cross midnight at both boundaries', async () => {
+    const checkpoint = await withFrozenTime('2026-01-01T00:00:00.000Z', () =>
+      saveCheckpoint({ description: 'New year', workspace: TEST_DIR_A }));
+    for (const boundary of ['2025-12-31T18:00:00-06:00', '2026-01-01T09:00:00+09:00']) {
+      const result = await recall({ workspace: TEST_DIR_A, from: boundary, to: boundary });
+      expect(result.checkpoints.map(c => c.id)).toEqual([checkpoint.id]);
+    }
+    const previousDay = await withFrozenTime('2025-12-31T23:00:00.000Z', () =>
+      saveCheckpoint({ description: 'Eve', workspace: TEST_DIR_A }));
+    const boundary = '2026-01-01T01:00:00+02:00';
+    const result = await recall({ workspace: TEST_DIR_A, from: boundary, to: boundary });
+    expect(result.checkpoints.map(c => c.id)).toEqual([previousDay.id]);
+  });
+
+  it('rejects an impossible calendar day in since even with an offset', () => {
+    expect(() => parseSince('2026-02-30T01:00:00+02:00')).toThrow(/invalid since/i);
+  });
+
   it('respects from/to date range', async () => {
     await saveCheckpoint({
       description: 'Test checkpoint',

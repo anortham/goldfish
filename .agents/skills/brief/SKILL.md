@@ -55,7 +55,7 @@ brief({
 
 - Save a brief when a direction needs to survive session boundaries.
 - Update it when goals, constraints, or success criteria change.
-- Complete it when the direction has landed.
+- Complete it when the direction has landed. Completion preserves checkboxes. Update individual items only with evidence.
 - Archive it when it has been superseded.
 
 Only one brief should be active per workspace.

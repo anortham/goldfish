@@ -380,10 +380,6 @@ export async function updateBrief(
       updated: new Date().toISOString()
     };
 
-    if (updatedBrief.status === 'completed' && current.brief.status !== 'completed') {
-      updatedBrief.content = updatedBrief.content.replace(/- \[ \]/g, '- [x]');
-    }
-
     const content = formatBriefFile(updatedBrief);
     await atomicWriteFile(current.path, content);
   });

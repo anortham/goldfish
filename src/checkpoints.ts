@@ -11,6 +11,7 @@ import { readFile, writeFile, readdir, rename, unlink, mkdir, stat } from 'fs/pr
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import type { Actor, Checkpoint, CheckpointInput, ObservedActor } from './types';
 import { getMemoriesDir, ensureMemoriesDir, resolveWorkspace } from './workspace';
+import { validateTargets } from './supersedes';
 import { getGitContext, getGitIdentity } from './git';
 import { withLock } from './lock';
 import { generateSummary, isSectionLabel } from './summary';
@@ -233,6 +234,7 @@ export function formatCheckpoint(checkpoint: Checkpoint): string {
   if (checkpoint.symbols && checkpoint.symbols.length > 0) {
     frontmatter.symbols = checkpoint.symbols;
   }
+  if (checkpoint.supersedes?.length) frontmatter.supersedes = checkpoint.supersedes;
 
   if (checkpoint.next) {
     frontmatter.next = checkpoint.next;
@@ -267,18 +269,12 @@ function normalizeTimestamp(raw: unknown): string {
   return new Date().toISOString();
 }
 
-export function hasValidCalendarDate(value: string, parsed: Date): boolean {
-  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})(?:T|$)/);
-  if (!match) {
-    return true;
-  }
-
-  const [, year, month, day] = match;
-  return (
-    parsed.getUTCFullYear() === parseInt(year!, 10) &&
-    parsed.getUTCMonth() + 1 === parseInt(month!, 10) &&
-    parsed.getUTCDate() === parseInt(day!, 10)
-  );
+export function hasValidCalendarDate(value: string): boolean {
+  // An offset can move the instant to another UTC day. Validate the written day separately.
+  const day = value.match(/^(\d{4}-\d{2}-\d{2})(?:T|$)/)?.[1];
+  if (!day) return true;
+  const parsed = new Date(day);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === day;
 }
 
 function parseRequiredCheckpointTimestamp(raw: unknown): string {
@@ -288,11 +284,11 @@ function parseRequiredCheckpointTimestamp(raw: unknown): string {
 
   const timestamp = normalizeTimestamp(raw);
   const parsed = new Date(timestamp);
-  if (Number.isNaN(parsed.getTime()) || !hasValidCalendarDate(timestamp, parsed)) {
+  if (Number.isNaN(parsed.getTime()) || !hasValidCalendarDate(timestamp)) {
     throw new Error('Invalid checkpoint file: invalid timestamp');
   }
 
-  return timestamp;
+  return parsed.toISOString();
 }
 
 /**
@@ -428,6 +424,8 @@ export function parseCheckpointFile(content: string): Checkpoint {
   if (evidence) checkpoint.evidence = evidence;
   const symbols = normalizeStringArray(frontmatter.symbols);
   if (symbols) checkpoint.symbols = symbols;
+  const supersedes = normalizeStringArray(frontmatter.supersedes);
+  if (supersedes) checkpoint.supersedes = supersedes;
   if (frontmatter.next) checkpoint.next = String(frontmatter.next);
   const confidence = normalizeConfidence(frontmatter.confidence);
   if (confidence !== undefined) checkpoint.confidence = confidence;
@@ -488,10 +486,17 @@ export async function saveCheckpoint(
   observed?: ObservedActor
 ): Promise<Checkpoint> {
   const projectPath = await resolveWorkspace(input.workspace);
+  const timestamp = new Date().toISOString();
+  if (input.supersedes !== undefined) {
+    const ids = input.supersedes;
+    if (!Array.isArray(ids) || !ids.length || ids.some(id => typeof id !== 'string' || !id.trim()) ||
+        new Set(ids).size !== ids.length) {
+      throw new Error('supersedes must contain one or more distinct checkpoint IDs');
+    }
+    validateTargets(ids, await getAllCheckpoints(projectPath), timestamp);
+  }
   await ensureMemoriesDir(projectPath);
 
-  // Create checkpoint with current timestamp
-  const timestamp = new Date().toISOString();
   const gitContext = await checkpointDependencies.getGitContext(projectPath);
 
   // Generate deterministic ID
@@ -510,6 +515,7 @@ export async function saveCheckpoint(
   if (input.impact) checkpoint.impact = input.impact;
   if (input.evidence && input.evidence.length > 0) checkpoint.evidence = input.evidence;
   if (input.symbols && input.symbols.length > 0) checkpoint.symbols = input.symbols;
+  if (input.supersedes) checkpoint.supersedes = input.supersedes;
   if (input.next) checkpoint.next = input.next;
   const confidence = normalizeConfidence(input.confidence);
   if (confidence !== undefined) checkpoint.confidence = confidence;
@@ -886,46 +892,25 @@ export async function getCheckpointsForDateRange(
     throw error;
   }
 
-  // Parse timestamps (handles both ISO timestamps and YYYY-MM-DD dates)
-  const fromTimestamp = new Date(fromDate).getTime();
-
-  // If toDate is a date-only string (no time component), treat it as end of day
-  let toTimestamp: number;
-  if (toDate.includes('T')) {
-    toTimestamp = new Date(toDate).getTime();
-  } else {
-    toTimestamp = new Date(toDate + 'T23:59:59.999Z').getTime();
-  }
-
-  // Extract date portions to determine which directories to scan
-  const fromDateOnly = fromDate.split('T')[0]!;
-  const toDateOnly = toDate.split('T')[0]!;
-
-  const from = new Date(fromDateOnly);
-  const to = new Date(toDateOnly);
-
-  // Filter to date directories within range
+  const from = new Date(fromDate).toISOString().slice(0, 10);
+  const to = new Date(toDate).toISOString().slice(0, 10);
   const datePattern = /^\d{4}-\d{2}-\d{2}$/;
   const relevantDirs = entries
-    .filter(e => datePattern.test(e))
-    .filter(e => {
-      const dirDate = new Date(e);
-      return dirDate >= from && dirDate <= to;
-    })
+    .filter(e => datePattern.test(e) && e >= from && e <= to)
     .sort();
 
-  // Load all relevant directories concurrently
   const perDay = await Promise.all(relevantDirs.map(dir => getCheckpointsForDay(resolvedProjectPath, dir)));
-  const allCheckpoints: Checkpoint[] = perDay.flat();
-
-  // Filter by actual timestamp (not just directory date)
-  const filtered = allCheckpoints.filter(checkpoint => {
-    const checkpointTime = new Date(checkpoint.timestamp).getTime();
-    return checkpointTime >= fromTimestamp && checkpointTime <= toTimestamp;
-  });
-
-  // Sort by timestamp
+  const filtered = filterByDateRange(perDay.flat(), fromDate, toDate);
   return filtered.sort((a, b) =>
     new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
   );
+}
+
+export function filterByDateRange(checkpoints: Checkpoint[], fromDate: string, toDate: string): Checkpoint[] {
+  const fromTimestamp = Date.parse(fromDate);
+  const toTimestamp = Date.parse(toDate.includes('T') ? toDate : toDate + 'T23:59:59.999Z');
+  return checkpoints.filter(checkpoint => {
+    const checkpointTime = new Date(checkpoint.timestamp).getTime();
+    return checkpointTime >= fromTimestamp && checkpointTime <= toTimestamp;
+  });
 }

@@ -900,7 +900,7 @@ describe('Readable markdown responses', () => {
       const text = result.content[0]!.text;
 
       expect(text.length).toBeLessThanOrEqual(24_000);
-      expect(text).toMatch(/output truncated: showing \d+ of 10 checkpoints/);
+      expect(text).toMatch(/output truncated: showing (\d+) of 12 checkpoints\. Continue with offset: \1\)/);
     });
 
     it('renders a one-line nudge instead of the body for a stale active brief', async () => {

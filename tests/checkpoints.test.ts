@@ -852,6 +852,11 @@ Invalid timestamp.`;
     expect(() => parseCheckpointFile(content)).toThrow(/invalid timestamp/i);
   });
 
+  it('reads an offset timestamp across midnight as UTC', () => {
+    const content = '---\nid: checkpoint_offset\ntimestamp: "2024-02-29T23:30:00-06:00"\n---\nLeap day.';
+    expect(parseCheckpointFile(content).timestamp).toBe('2024-03-01T05:30:00.000Z');
+  });
+
   it('throws when timestamp uses an impossible calendar date in current-format frontmatter', () => {
     const content = `---
 id: checkpoint_badts02
@@ -1786,6 +1791,16 @@ describe('getCheckpointsForDay', () => {
 // ─── getCheckpointsForDateRange ──────────────────────────────────────
 
 describe('getCheckpointsForDateRange', () => {
+  it('uses the UTC day for offset range boundaries', async () => {
+    const dir = join(getMemoriesDir(tempDir), '2026-01-01');
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, '000000_test.md'),
+      '---\nid: checkpoint_utcday\ntimestamp: "2026-01-01T00:00:00.000Z"\n---\nNew year.');
+    const boundary = '2025-12-31T18:00:00-06:00';
+    const results = await getCheckpointsForDateRange(tempDir, boundary, boundary);
+    expect(results.map(c => c.id)).toEqual(['checkpoint_utcday']);
+  });
+
   it('returns checkpoints across date range', async () => {
     // Save a checkpoint for today
     const checkpoint = await saveCheckpoint({
