@@ -109,7 +109,7 @@ describe('mirrored agent assets stay fresh', () => {
 
     for (const dir of canonical) {
       const content = await readFile(join(repoRoot, 'skills', dir, 'SKILL.md'), 'utf-8');
-      const frontmatter = content.match(/^---\n([\s\S]*?)\n---\n/);
+      const frontmatter = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
       expect(frontmatter).not.toBeNull();
       const name = frontmatter![1]!.match(/^name: (.+)$/m)?.[1] ?? '';
       const description = frontmatter![1]!.match(/^description: (.+)$/m)?.[1] ?? '';
@@ -130,7 +130,7 @@ describe('mirrored agent assets stay fresh', () => {
 
     for (const dir of canonical) {
       const content = await readFile(join(repoRoot, 'skills', dir, 'SKILL.md'), 'utf-8');
-      const frontmatter = parseYaml(content.match(/^---\n([\s\S]*?)\n---\n/)![1]!) as { description: string };
+      const frontmatter = parseYaml(content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/)![1]!) as { description: string };
 
       expect(frontmatter.description).toMatch(/^[A-Z][a-z]+s /);
       expect(frontmatter.description).toMatch(/\. Use when /);
@@ -155,7 +155,7 @@ describe('mirrored agent assets stay fresh', () => {
 
     for (const dir of caseDirs) {
       const prompt = await readFile(join(repoRoot, 'evals', dir, 'prompt.md'), 'utf-8');
-      const frontmatter = parseYaml(prompt.match(/^---\n([\s\S]*?)\n---\n/)![1]!) as { tags: string[] };
+      const frontmatter = parseYaml(prompt.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/)![1]!) as { tags: string[] };
       const graders = await readdir(join(repoRoot, 'evals', dir, 'graders'));
 
       expect(graders.filter(name => name.endsWith('.md')).length).toBeGreaterThan(0);
@@ -170,10 +170,10 @@ describe('mirrored agent assets stay fresh', () => {
   it('writes eval graders and mocks the plugin eval runner accepts', async () => {
     const graderTypes = ['regex', 'tool_used', 'tool_order', 'file_exists', 'llm', 'baseline'];
     const mockKeys = ['type', 'expect', 'error', 'abort_when'];
-    const evalFiles = Array.from(new Bun.Glob('**/*.md').scanSync({ cwd: join(repoRoot, 'evals'), dot: true }));
+    const evalFiles = Array.from(new Bun.Glob('**/*.md').scanSync({ cwd: join(repoRoot, 'evals'), dot: true })).map(file => file.replaceAll('\\', '/'));
     const mocksDir = join(repoRoot, 'evals', 'mocks', 'goldfish');
     const frontmatterOf = (content: string) =>
-      parseYaml(content.match(/^---\n([\s\S]*?)\n---\n/)?.[1] ?? '') as Record<string, unknown>;
+      parseYaml(content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/)?.[1] ?? '') as Record<string, unknown>;
 
     for (const file of evalFiles.filter(path => path.includes('/graders/'))) {
       const grader = frontmatterOf(await readFile(join(repoRoot, 'evals', file), 'utf-8'));
