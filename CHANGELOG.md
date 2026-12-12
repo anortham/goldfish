@@ -6,6 +6,27 @@ All notable changes to Goldfish are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [8.1.0] - 2026-12-12
+
+### Added
+
+- Use `resume: true` to see the active goal, latest next step, decisions and open questions for one project.
+- Use `supersedes` to link a checkpoint to the records it replaces. Resume skips replaced records. History keeps them searchable.
+- Search quotes a matching passage and names its source field. Recall reports omitted results and gives the next `offset`.
+
+### Changed
+
+- Recall preserves complete next steps and flags steps older than seven days for review.
+- Standups read every page. Handoffs check release tags and approval requirements.
+- Added three agent evaluations for changed decisions, failed migrations and publication approval.
+
+### Fixed
+
+- Completing a brief preserves unfinished checklist items.
+- Date filters accept time zone offsets that cross midnight in UTC.
+- Git file lists preserve non-ASCII names. Windows tests accept native paths and line endings.
+- Windows lock acquisition retries a temporary permission error when a previous holder removes its lock.
+
 ## [8.0.11] - 2026-11-09
 
 ### Fixed

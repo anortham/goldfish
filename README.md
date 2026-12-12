@@ -6,7 +6,7 @@ An evidence ledger for AI coding sessions. Checkpoints capture what changed and 
 
 Goldfish is a cross-client MCP memory system. Claude Code, Codex, and Cursor can install it as a plugin — tools, skills, and a session-start hook that loads Goldfish's guidance into each new session. OpenCode and Antigravity can discover repo-local Goldfish skills from `.agents/skills`, and VS Code with GitHub Copilot can use the MCP server plus repo instructions.
 
-**Version 8.0.11** -- Cross-project recall returns each shared checkpoint once, cross-project search reuses its index, and the registry removes entries for deleted project folders. See CHANGELOG.md for details.
+**Version 8.1.0** — Resume work with the current goal and complete next step. Search shows matching passages and links to replacement decisions. See CHANGELOG.md for details.
 
 ---
 
