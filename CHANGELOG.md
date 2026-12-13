@@ -6,6 +6,27 @@ All notable changes to Goldfish are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [8.2.0] - 2026-12-12
+
+### Added
+
+- Recall shows the active brief ID. Full recall shows each checkpoint file path. Handoffs can cite sources without extra file lookups.
+- A stale brief notice names the brief ID.
+
+### Changed
+
+- Checkpoint saves run 2 git processes instead of 7, in parallel with brief lookup. Saves take about half the time on Windows.
+- Git capture uses `--no-optional-locks`, so a save never waits on `.git/index.lock`.
+- Recall loads date folders in parallel and re-parses only changed checkpoint files. Warm recall is 3 to 5 times faster.
+- Search reuses document IDs on cache hits and builds the index in batches. Warm search is about 6 times faster.
+- Skills: handoff and brief-status use one recall call. Handoff reads the last 10 checkpoints, not a fixed 3-day window. Standup loads project briefs in parallel.
+- Report-issue diagnostics run with Bun, so they work in PowerShell and on macOS.
+- Shorter workspace-binding text in skills, tool descriptions and startup context (about 1,800 fewer characters).
+
+### Fixed
+
+- Git file lists exclude `.memories/` files of a workspace in a subfolder of a repository.
+
 ## [8.1.0] - 2026-12-12
 
 ### Added
