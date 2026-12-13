@@ -6,6 +6,8 @@ All notable changes to Goldfish are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [8.3.0] - 2026-12-13
+
 ### Added
 
 - Use `/today` to choose daily priorities and follow-ups across projects.
