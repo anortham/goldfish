@@ -6,6 +6,19 @@ All notable changes to Goldfish are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [8.4.0] - 2026-12-13
+
+### Added
+
+- Run `bun run usage` to see seven days of local tool counts by agent and model.
+  The report counts server instances. Set `GOLDFISH_USAGE=off` to disable usage labels.
+
+### Changed
+
+- For unfinished handoffs, agents now get guidance to save the first action in the receiving project.
+- Agents can finish a handoff document when Git is unavailable.
+- New server logs omit workspace paths and raw error messages.
+
 ## [8.3.0] - 2026-12-13
 
 ### Added
