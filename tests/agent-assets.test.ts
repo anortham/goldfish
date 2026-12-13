@@ -97,6 +97,7 @@ describe('mirrored agent assets stay fresh', () => {
 
       expect(content).toContain('host-native absolute project root');
       expect(content).toContain('In a git worktree, pass the worktree path, not the main checkout.');
+      expect(content).toContain('Change it when you enter or leave a worktree.');
       expect(content).toContain('fixed absolute GOLDFISH_WORKSPACE');
       expect(content).toContain('supported legacy Roots');
       expect(content).not.toContain('defaults to current workspace');
@@ -236,5 +237,50 @@ describe('mirrored agent assets stay fresh', () => {
     expect(content).toContain('workspace?: string;     // Absolute path; "all" is explicit cross-project recall');
     expect(content).not.toContain('Defaults to current workspace');
     expect(content).not.toContain("'current' | 'all' | specific path");
+  });
+
+  it('avoids redundant double-recall workflows in handoff and brief-status', async () => {
+    const handoff = await readFile(join(repoRoot, 'skills', 'handoff', 'SKILL.md'), 'utf-8');
+    const briefStatus = await readFile(join(repoRoot, 'skills', 'brief-status', 'SKILL.md'), 'utf-8');
+
+    expect(handoff).not.toContain('limit: 0');
+    expect(handoff).not.toContain('days: 3');
+    expect(handoff).toContain('search:');
+    expect(briefStatus).not.toContain('limit: 0');
+    expect(briefStatus).toContain('briefId');
+    expect(briefStatus).toContain('offset');
+  });
+
+  it('uses cross-platform Bun diagnostics in report-issue without POSIX-only pipelines or undefined scratch placeholders', async () => {
+    const reportIssue = await readFile(join(repoRoot, 'skills', 'report-issue', 'SKILL.md'), 'utf-8');
+
+    expect(reportIssue).toContain('bun -e');
+    expect(reportIssue).toContain('String.fromCharCode(92)');
+    expect(reportIssue).not.toContain('uname -sr');
+    expect(reportIssue).not.toContain('grep -h');
+    expect(reportIssue).not.toContain('<scratch>');
+    expect(reportIssue).not.toContain('Nothing else is masked');
+  });
+
+  it('documents unknowns in checkpoint, parallel brief checks in standup, and removes stale checkbox guidance in brief', async () => {
+    const checkpoint = await readFile(join(repoRoot, 'skills', 'checkpoint', 'SKILL.md'), 'utf-8');
+    const standup = await readFile(join(repoRoot, 'skills', 'standup', 'SKILL.md'), 'utf-8');
+    const brief = await readFile(join(repoRoot, 'skills', 'brief', 'SKILL.md'), 'utf-8');
+
+    expect(checkpoint).toContain('unknowns');
+    expect(standup).toMatch(/parallel/i);
+    expect(brief).not.toContain('preserves checkboxes');
+  });
+
+  it('keeps instructions safely under the 2000-char cap and avoids repeating workspace binding in TOOL_QUICK_REFERENCE', async () => {
+    const { TOOL_QUICK_REFERENCE } = await import('../src/hook-context');
+    const { getTools } = await import('../src/tools');
+
+    expect(getInstructions().length).toBeLessThanOrEqual(1920);
+    expect(getInstructions()).toContain('Change it when you enter or leave a worktree.');
+    expect(TOOL_QUICK_REFERENCE).not.toContain('User-level MCP registrations must pass');
+    const wsDesc = (getTools()[0]!.inputSchema.properties as Record<string, any>).workspace.description as string;
+    expect(wsDesc).toContain('Change it when you enter or leave a worktree.');
+    expect(wsDesc).toContain('Omission and "current" do not bind user-level calls.');
   });
 });

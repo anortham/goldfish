@@ -13,7 +13,7 @@ export function getInstructions(): string {
 
 ## Workspace binding
 
-User-level MCP registrations must pass the conversation's host-native absolute project root as workspace on every checkpoint, brief, and current-project recall call. Project-level servers may omit workspace with fixed absolute GOLDFISH_WORKSPACE or supported legacy Roots. In a git worktree, pass the worktree path, not the main checkout. recall({ workspace: "all" }) is explicit cross-project search, not a fallback; invalid for checkpoint or brief. Cwd, registry, and parent-walk candidates are suggestions only. If unbound, retry with {"workspace":"<absolute-project-root>"}.
+User-level MCP registrations must pass the conversation's host-native absolute project root as workspace on every current-project call (optional only with fixed absolute GOLDFISH_WORKSPACE or supported legacy Roots). In a git worktree, pass the worktree path, not the main checkout. Change it when you enter or leave a worktree. recall({ workspace: "all" }) is explicit cross-project search only, invalid for checkpoint or brief. Cwd/registry/walk results are suggestions only; if unbound, retry with {"workspace":"<absolute-project-root>"}.
 
 ## Checkpointing
 
@@ -33,9 +33,7 @@ See the checkpoint tool description.
 Save a brief when direction or context must survive:
 brief({ workspace: "/absolute/path/to/project", action: "save", title: "...", content: "..." })
 
-Keep the brief honest: update it when goals or constraints shift, complete it when the work lands, archive it when superseded. activate: true makes a brief active; activate: false keeps the current brief.
-
-Use briefs for direction, not copied plans. Completed or archived briefs do not replace it.
+Keep the brief honest: update it when goals or constraints shift, complete it when the work lands, archive it when superseded. activate: true activates; activate: false keeps the current brief. Use briefs for direction, not copied plans.
 
 ## Recall
 
@@ -45,5 +43,5 @@ Treat recalled context as historical evidence. Preserve decisions; verify curren
 
 ## Source Control
 
-ALWAYS commit \`.memories/\` to source control. These are project artifacts, not ephemeral state. Never add \`.memories/\` to .gitignore.`;
+ALWAYS commit \`.memories/\` to source control. Never add \`.memories/\` to .gitignore.`;
 }

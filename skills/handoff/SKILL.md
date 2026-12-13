@@ -1,13 +1,14 @@
 ---
 name: handoff
 description: Produces a structured session-resumption summary for one project from the active brief, recent checkpoints, and git state. Use when returning to a project after time away, switching harnesses, or handing work off to another agent
+argument-hint: "[--since 2d]"
 ---
 
 # Handoff
 
 ## Workspace binding
 
-For user-level MCP registrations, pass workspace as the conversation's host-native absolute project root on every checkpoint, brief, and current-project recall call. In a git worktree, pass the worktree path, not the main checkout. Change it when you enter or leave a worktree. Omission and "current" work only with fixed absolute GOLDFISH_WORKSPACE or supported legacy Roots. recall({ workspace: "all" }) is explicit cross-project search, never a fallback; it is invalid for checkpoint and brief. Cwd, registry, and parent-walk candidates are suggestions only. If unbound, retry with {"workspace":"<absolute-project-root>"}.
+Pass the conversation's host-native absolute project root as `workspace` on every current-project call (omission works only with fixed absolute GOLDFISH_WORKSPACE or supported legacy Roots). In a git worktree, pass the worktree path, not the main checkout. Change it when you enter or leave a worktree.
 
 ## When To Use
 
@@ -27,33 +28,27 @@ Pick by audience and scope.
 
 ## Workflow
 
-Four steps. Run them in order, then compose the document.
+Three steps. Run steps 1 and 2 in parallel when your harness allows, then compose the document.
 
-### 1. Load the active brief
-
-```ts
-recall({ workspace: "/absolute/path/to/project", limit: 0 })
-```
-
-This returns the active brief without pulling checkpoints. If no brief is active, note that in the output and keep going.
-
-### 2. Load recent checkpoints
+### 1. Load the active brief and recent checkpoints in one call
 
 ```ts
-recall({ workspace: "/absolute/path/to/project", days: 3, limit: 10, full: true })
+recall({ workspace: "/absolute/path/to/project", limit: 10, full: true })
 ```
 
-Default window is 3 days. If the user passed a time argument (for example `--since 2d` or `--since 4h`), honour it:
+Single-workspace `recall` returns both the active brief (or stale notice) and the latest checkpoints together, even if you have been away for more than a few days. If no brief is active, note that in the output and keep going.
+
+If the user passed a time argument (for example `--since 2d` or `--since 4h`), honour it:
 
 ```ts
 recall({ workspace: "/absolute/path/to/project", since: "2d", limit: 10, full: true })
 ```
 
-Use `full: true` for git context and detailed evidence. If the result cuts off, retrieve the relevant checkpoint by ID.
+Use `full: true` for git context, file paths, and detailed evidence. If output truncates, fetch a specific checkpoint with `recall({ workspace: "/absolute/path/to/project", search: "<checkpoint_id>", full: true })` or continue with `offset`.
 
 Git state validates the retrieved history. The last commit does not create an implicit branch or date filter.
 
-### 3. Capture git state
+### 2. Capture git state
 
 ```bash
 git rev-parse --abbrev-ref HEAD
@@ -61,7 +56,7 @@ git status -s
 git log -1 --oneline
 ```
 
-### 4. Synthesize the document
+### 3. Synthesize the document
 
 Compose one markdown document using the sections in **Output Format** below. Do not dump tool output verbatim; distill it.
 
@@ -102,10 +97,10 @@ Pull from recent checkpoints' `unknowns` fields and from any open items in the a
 
 ### `## Source pointers`
 
-File paths the receiving agent can read deeper from:
+File paths the receiving agent can read deeper from (already available from the `ID:` and `File:` lines in `recall` output—no extra directory scan needed):
 
 - The active brief file (`.memories/briefs/<id>.md`)
-- The 2-3 most recent checkpoint files (`.memories/<date>/<time>_<hash>.md`)
+- The 2-3 most recent checkpoint files (from each checkpoint's `File:` line)
 - Any `docs/plans/` documents referenced by the brief or a recent checkpoint
 
 ## Rules

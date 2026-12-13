@@ -1466,6 +1466,52 @@ describe('saveCheckpoint', () => {
     }
   });
 
+  it('saveCheckpoint fetches git context and git identity concurrently', async () => {
+    let gitContextStarted = false;
+    let gitIdentityStarted = false;
+    let releaseContext!: () => void;
+    let releaseIdentity!: () => void;
+    let overlapped = false;
+
+    const contextGate = new Promise<void>(resolve => { releaseContext = resolve; });
+    const identityGate = new Promise<void>(resolve => { releaseIdentity = resolve; });
+
+    const restore = __setCheckpointDependenciesForTests({
+      getGitContext: async () => {
+        gitContextStarted = true;
+        if (gitIdentityStarted) {
+          overlapped = true;
+          releaseContext();
+          releaseIdentity();
+        }
+        await Promise.race([contextGate, new Promise(r => setTimeout(r, 100))]);
+        return { branch: 'main', commit: 'abc1234' };
+      },
+      getGitIdentity: async () => {
+        gitIdentityStarted = true;
+        if (gitContextStarted) {
+          overlapped = true;
+          releaseContext();
+          releaseIdentity();
+        }
+        await Promise.race([identityGate, new Promise(r => setTimeout(r, 100))]);
+        return { name: 'Concurrent User', email: 'concurrent@example.com' };
+      }
+    });
+
+    try {
+      const checkpoint = await saveCheckpoint({
+        description: 'Concurrent git fetch test',
+        workspace: tempDir
+      });
+      expect(overlapped).toBe(true);
+      expect(checkpoint.git?.branch).toBe('main');
+      expect(checkpoint.actor?.git_user).toBe('Concurrent User');
+    } finally {
+      restore();
+    }
+  });
+
   it('saveCheckpoint does not throw when actor assembly throws and still records the worktree branch', async () => {
     const baseDir = await mkdtemp(join(tmpdir(), 'g1-actor-throw-'));
     const mainDir = join(baseDir, 'main');
@@ -2136,5 +2182,31 @@ describe('Day corpus cache freshness', () => {
 
     const after = await getCheckpointsForDay(cacheDir, date);
     expect(after.map(c => c.description)).toContain('Second entry');
+  });
+
+  it('reuses parsed unchanged files in a day when one new file is added or removed', async () => {
+    const { __getDayCacheStatsForTests } = await import('../src/checkpoints');
+    const first = await saveCheckpoint({ description: 'Cached entry A', workspace: cacheDir });
+    const second = await saveCheckpoint({ description: 'Cached entry B', workspace: cacheDir });
+    const date = first.timestamp.split('T')[0]!;
+
+    await getCheckpointsForDay(cacheDir, date);
+    const readsAfterWarm = __getDayCacheStatsForTests().fileReads;
+
+    // Warm hit reads 0 files
+    await getCheckpointsForDay(cacheDir, date);
+    expect(__getDayCacheStatsForTests().fileReads).toBe(readsAfterWarm);
+
+    // Adding a 3rd file reads only the 1 new file, not all 3
+    await saveCheckpoint({ description: 'New entry C', workspace: cacheDir });
+    const afterAdd = await getCheckpointsForDay(cacheDir, date);
+    expect(afterAdd).toHaveLength(3);
+    expect(__getDayCacheStatsForTests().fileReads).toBe(readsAfterWarm + 1);
+
+    // Deleting a file reads 0 files and drops the deleted entry
+    await rm(second.filePath!);
+    const afterDelete = await getCheckpointsForDay(cacheDir, date);
+    expect(afterDelete.map(c => c.description)).toEqual(['Cached entry A', 'New entry C']);
+    expect(__getDayCacheStatsForTests().fileReads).toBe(readsAfterWarm + 1);
   });
 });

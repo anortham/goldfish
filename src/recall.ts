@@ -5,17 +5,19 @@
  * search delegated to ranking.ts.
  */
 
+import { basename, dirname } from 'path';
 import type { Brief, BriefRefreshNotice, Checkpoint, RecallInput, RecallOptions, RecallResult, RegisteredProject, StaleBriefNotice, WorkspaceSummary } from './types';
 import {
   filterByDateRange,
-  getCheckpointsForDateRange,
-  getAllCheckpointsWithFingerprint,
-  findLatestCheckpointTimestampForBrief,
+  getCheckpointsForDateRangeResolved,
+  getAllCheckpointsWithFingerprintResolved,
+  findLatestCheckpointTimestampForBriefResolved,
   hasValidCalendarDate
 } from './checkpoints';
+import { compareIsoTimestamps } from './timestamps';
 import { annotateSuperseded } from './supersedes';
 import { buildCompactSearchDescription } from './digests';
-import { getActiveBrief } from './briefs';
+import { getActiveBriefResolved } from './briefs';
 import { listRegisteredProjects } from './registry';
 import { searchCheckpoints, explainMatch } from './ranking';
 import { resolveWorkspace } from './workspace';
@@ -60,34 +62,44 @@ function buildBriefSnippet(content: string, maxLength = 120): string | null {
   return null;
 }
 
-/**
- * Resolve the active brief for a workspace, applying staleness suppression.
- *
- * Non-destructive: when the active brief's newest activity is older than
- * STALE_AFTER_DAYS, the brief body is withheld (activeBrief: null) and a
- * staleBrief notice is returned instead. The brief's status on disk is never
- * mutated.
- */
-async function resolveActiveBrief(
-  workspace: string
-): Promise<{
+function getBriefScanFloor(brief: Brief): string {
+  const createdDate = typeof brief.created === 'string' ? brief.created.split('T')[0] : undefined;
+  const scanFloor = new Date(Date.now() - STALE_SCAN_MAX_DAYS * 86_400_000).toISOString().split('T')[0]!;
+  return createdDate && createdDate > scanFloor ? createdDate : scanFloor;
+}
+
+function findLatestInLoadedCheckpoints(
+  checkpoints: Checkpoint[],
+  briefId: string,
+  notBeforeDate: string
+): string | null {
+  let latest: string | null = null;
+  for (const checkpoint of checkpoints) {
+    const affinity = checkpoint.briefId ?? checkpoint.planId;
+    if (affinity !== briefId) continue;
+    const dateDir = checkpoint.filePath
+      ? basename(dirname(checkpoint.filePath))
+      : checkpoint.timestamp.slice(0, 10);
+    if (dateDir < notBeforeDate) continue;
+    if (latest === null || compareIsoTimestamps(checkpoint.timestamp, latest) > 0) {
+      latest = checkpoint.timestamp;
+    }
+  }
+  return latest;
+}
+
+function evaluateActiveBrief(
+  brief: Brief | null,
+  latestActivity: string | null
+): {
   activeBrief: Brief | null;
   staleBrief: StaleBriefNotice | null;
   briefRefresh: BriefRefreshNotice | null;
-}> {
-  const brief = await getActiveBrief(workspace);
+} {
   if (!brief) {
     return { activeBrief: null, staleBrief: null, briefRefresh: null };
   }
 
-  // Bound the scan two ways: no checkpoint can reference a brief that did not
-  // yet exist (creation date), and activity older than STALE_SCAN_MAX_DAYS
-  // cannot change the stale verdict — so neither a fresh brief nor an ancient
-  // one triggers a deep-history scan on every recall.
-  const createdDate = typeof brief.created === 'string' ? brief.created.split('T')[0] : undefined;
-  const scanFloor = new Date(Date.now() - STALE_SCAN_MAX_DAYS * 86_400_000).toISOString().split('T')[0]!;
-  const notBeforeDate = createdDate && createdDate > scanFloor ? createdDate : scanFloor;
-  const latestActivity = await findLatestCheckpointTimestampForBrief(workspace, brief.id, notBeforeDate);
   const updatedAt = brief.updated ?? brief.created;
   let lastActivity = brief.created;
   if (new Date(updatedAt).getTime() > new Date(lastActivity).getTime()) {
@@ -127,6 +139,35 @@ async function resolveActiveBrief(
     : null;
 
   return { activeBrief: brief, staleBrief: null, briefRefresh };
+}
+
+/**
+ * Resolve the active brief for a workspace, applying staleness suppression.
+ *
+ * Non-destructive: when the active brief's newest activity is older than
+ * STALE_AFTER_DAYS, the brief body is withheld (activeBrief: null) and a
+ * staleBrief notice is returned instead. The brief's status on disk is never
+ * mutated.
+ */
+async function resolveActiveBrief(
+  workspace: string
+): Promise<{
+  activeBrief: Brief | null;
+  staleBrief: StaleBriefNotice | null;
+  briefRefresh: BriefRefreshNotice | null;
+}> {
+  const brief = await getActiveBriefResolved(workspace);
+  if (!brief) {
+    return { activeBrief: null, staleBrief: null, briefRefresh: null };
+  }
+
+  // Bound the scan two ways: no checkpoint can reference a brief that did not
+  // yet exist (creation date), and activity older than STALE_SCAN_MAX_DAYS
+  // cannot change the stale verdict — so neither a fresh brief nor an ancient
+  // one triggers a deep-history scan on every recall.
+  const notBeforeDate = getBriefScanFloor(brief);
+  const latestActivity = await findLatestCheckpointTimestampForBriefResolved(workspace, brief.id, notBeforeDate);
+  return evaluateActiveBrief(brief, latestActivity);
 }
 
 function normalizeOptionalString(value: string | undefined): string | undefined {
@@ -441,26 +482,31 @@ function hasDateParams(options: RecallOptions): boolean {
   );
 }
 
-async function loadWorkspaceCheckpoints(workspace: string, options: RecallOptions) {
+async function loadRawWorkspaceCheckpoints(workspace: string, options: RecallOptions) {
   let checkpoints: Checkpoint[];
   let fingerprint = '';
   if (hasDateParams(options)) {
     const { from, to } = getDateRange(options);
     // Later checkpoints can replace an in-range decision even after the requested end date.
-    const history = await getCheckpointsForDateRange(workspace, from, '9999-12-31');
+    const history = await getCheckpointsForDateRangeResolved(workspace, from, '9999-12-31');
     checkpoints = filterByDateRange(annotateSuperseded(history), from, to);
   } else {
-    const corpus = await getAllCheckpointsWithFingerprint(workspace);
+    const corpus = await getAllCheckpointsWithFingerprintResolved(workspace);
     checkpoints = annotateSuperseded(corpus.checkpoints);
     fingerprint = corpus.fingerprint;
   }
-  if (options.resume) checkpoints = checkpoints.filter(c => !c.supersededBy?.length);
-  return { checkpoints: applyStructuredFilters(checkpoints, options), fingerprint };
+  return { checkpoints, fingerprint };
+}
+
+async function loadWorkspaceCheckpoints(workspace: string, options: RecallOptions) {
+  const { checkpoints: raw, fingerprint } = await loadRawWorkspaceCheckpoints(workspace, options);
+  const filtered = options.resume ? raw.filter(c => !c.supersededBy?.length) : raw;
+  return { checkpoints: applyStructuredFilters(filtered, options), fingerprint };
 }
 
 function prioritizeHandoff(checkpoints: Checkpoint[]): Checkpoint[] {
   const priority = new Set<Checkpoint>();
-  const byDate = [...checkpoints].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
+  const byDate = [...checkpoints].sort((a, b) => compareIsoTimestamps(b.timestamp, a.timestamp));
   const next = byDate.find(c => c.next);
   const questions = byDate.find(c => c.unknowns?.length);
   const decision = byDate.find(c => c.decision || c.type === 'decision');
@@ -536,17 +582,46 @@ async function recallFromWorkspace(
     };
   }
 
-  const { activeBrief, staleBrief, briefRefresh } = await resolveActiveBrief(workspace);
+  let briefState: {
+    activeBrief: Brief | null;
+    staleBrief: StaleBriefNotice | null;
+    briefRefresh: BriefRefreshNotice | null;
+  };
+  let rawLoaded: { checkpoints: Checkpoint[]; fingerprint: string };
+
+  if (!hasDateParams(options)) {
+    // Full corpus is being loaded anyway: read active brief and corpus in parallel,
+    // then compute brief staleness from the in-memory checkpoints without a second scan.
+    const [rawBrief, loaded] = await Promise.all([
+      getActiveBriefResolved(workspace),
+      loadRawWorkspaceCheckpoints(workspace, options)
+    ]);
+    rawLoaded = loaded;
+    const latestActivity = rawBrief
+      ? findLatestInLoadedCheckpoints(loaded.checkpoints, rawBrief.id, getBriefScanFloor(rawBrief))
+      : null;
+    briefState = evaluateActiveBrief(rawBrief, latestActivity);
+  } else {
+    [briefState, rawLoaded] = await Promise.all([
+      resolveActiveBrief(workspace),
+      loadRawWorkspaceCheckpoints(workspace, options)
+    ]);
+  }
+
+  const { activeBrief, staleBrief, briefRefresh } = briefState;
   const scope = options.resume && activeBrief && !options.briefId
     ? { ...options, briefId: activeBrief.id }
     : options;
-  const loaded = await loadWorkspaceCheckpoints(workspace, scope);
+  const scopedCheckpoints = applyStructuredFilters(
+    options.resume ? rawLoaded.checkpoints.filter(c => !c.supersededBy?.length) : rawLoaded.checkpoints,
+    scope
+  );
   const cacheKey = !hasDateParams(options) && !hasStructuredFilter(options) && !options.resume
-    ? { scope: workspace, fingerprint: loaded.fingerprint }
+    ? { scope: workspace, fingerprint: rawLoaded.fingerprint }
     : undefined;
   let matches = options.search
-    ? await searchCheckpoints(options.search, loaded.checkpoints, cacheKey)
-    : loaded.checkpoints.sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
+    ? await searchCheckpoints(options.search, scopedCheckpoints, cacheKey)
+    : scopedCheckpoints.sort((a, b) => compareIsoTimestamps(b.timestamp, a.timestamp));
   if (options.resume) matches = prioritizeHandoff(matches);
   const offset = options.offset ?? 0;
   const checkpoints = matches.slice(offset, offset + limit).map(c => presentCheckpoint(c, options));
@@ -639,9 +714,13 @@ export async function recall(options: RecallInput = {}): Promise<RecallResult> {
     return { checkpoints: [], workspaces: [] };
   }
 
-  const loadedProjects = await Promise.all(projects.map(async project => ({
-    project, ...await loadWorkspaceCheckpoints(project.path, normalizedOptions)
-  })));
+  const loadedProjects = await Promise.all(projects.map(async project => {
+    const resolvedProjectPath = await resolveWorkspace(project.path);
+    return {
+      project,
+      ...await loadWorkspaceCheckpoints(resolvedProjectPath, normalizedOptions)
+    };
+  }));
 
   if (normalizedOptions.search) {
     // The index is reusable only when it covers every checkpoint of every
@@ -738,7 +817,7 @@ export async function recall(options: RecallInput = {}): Promise<RecallResult> {
   const workspaces: WorkspaceSummary[] = [];
   for (const { project, checkpoints } of dropSharedCheckpoints(loadedProjects)) {
     if (!checkpoints.length) continue;
-    checkpoints.sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
+    checkpoints.sort((a, b) => compareIsoTimestamps(b.timestamp, a.timestamp));
     workspaces.push({
       name: project.name, path: project.path, checkpointCount: checkpoints.length,
       lastActivity: checkpoints[0]!.timestamp
@@ -747,7 +826,7 @@ export async function recall(options: RecallInput = {}): Promise<RecallResult> {
       allCheckpoints.push({ ...checkpoint, workspace: project.name });
     }
   }
-  allCheckpoints.sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
+  allCheckpoints.sort((a, b) => compareIsoTimestamps(b.timestamp, a.timestamp));
   return {
     total: workspaces.reduce((sum, ws) => sum + ws.checkpointCount, 0),
     checkpoints: allCheckpoints.slice(offset, offset + globalLimit).map(c => presentCheckpoint(c, normalizedOptions)),

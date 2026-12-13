@@ -32,39 +32,69 @@ async function runGit(args: string[], cwd?: string): Promise<string | null> {
   }
 }
 
+function extractNthFieldTail(entry: string, spaceCount: number): string | undefined {
+  let index = -1;
+  for (let i = 0; i < spaceCount; i++) {
+    index = entry.indexOf(' ', index + 1);
+    if (index === -1) return undefined;
+  }
+  return entry.slice(index + 1);
+}
+
+function isExcludedPath(filePath: string): boolean {
+  return EXCLUDED_PREFIXES.some(
+    prefix => filePath.startsWith(prefix) || filePath.includes(`/${prefix}`)
+  );
+}
+
 /**
- * Get current git context (branch, commit, changed files)
- * Returns undefined values if not in a git repository
- *
- * All git commands run concurrently and never block the event loop — git is
- * the dominant cost of a checkpoint save, and the MCP server must keep
- * serving other requests while it runs.
- *
- * @param cwd - Optional working directory for git commands (defaults to process.cwd())
+ * Parse NUL-delimited `git status --porcelain=v2 --branch -z --untracked-files=all`
+ * output into GitContext (branch, short commit, and up to MAX_GIT_FILES changed paths).
  */
-export async function getGitContext(cwd?: string): Promise<GitContext> {
-  // Unstaged and staged changes are queried separately so repos with unborn
-  // HEAD still report files.
-  const [branchOut, commitOut, unstagedOut, stagedOut, untrackedOut] = await Promise.all([
-    runGit(['rev-parse', '--abbrev-ref', 'HEAD'], cwd),
-    runGit(['rev-parse', '--short', 'HEAD'], cwd),
-    runGit(['diff', '--name-only', '-z'], cwd),
-    runGit(['diff', '--cached', '--name-only', '-z'], cwd),
-    runGit(['ls-files', '--others', '--exclude-standard', '-z'], cwd)
-  ]);
-
-  const branch = branchOut?.trim() || undefined;
-  const commit = commitOut?.trim() || undefined;
-
+export function parseGitStatusPorcelainV2(raw: string): GitContext {
+  let branch: string | undefined;
+  let commit: string | undefined;
   const filesSet = new Set<string>();
-  for (const out of [unstagedOut, stagedOut, untrackedOut]) {
-    if (out === null) continue;
-    for (const file of out.split('\0')) {
-      if (file && !EXCLUDED_PREFIXES.some(prefix => file.startsWith(prefix))) {
-        filesSet.add(file);
+
+  const tokens = raw.split('\0');
+  for (let i = 0; i < tokens.length; i++) {
+    const entry = tokens[i];
+    if (!entry) continue;
+
+    if (entry.startsWith('# branch.oid ')) {
+      const oid = entry.slice('# branch.oid '.length).trim();
+      if (oid && oid !== '(initial)') {
+        commit = oid.slice(0, 7);
       }
+      continue;
+    }
+
+    if (entry.startsWith('# branch.head ')) {
+      const head = entry.slice('# branch.head '.length).trim();
+      if (head) {
+        branch = head === '(detached)' ? 'HEAD' : head;
+      }
+      continue;
+    }
+
+    let filePath: string | undefined;
+    if (entry.startsWith('1 ')) {
+      filePath = extractNthFieldTail(entry, 8);
+    } else if (entry.startsWith('2 ')) {
+      filePath = extractNthFieldTail(entry, 9);
+      // Renamed/copied records emit a second NUL-delimited token for origPath; skip it.
+      i += 1;
+    } else if (entry.startsWith('u ')) {
+      filePath = extractNthFieldTail(entry, 10);
+    } else if (entry.startsWith('? ')) {
+      filePath = entry.slice(2);
+    }
+
+    if (filePath && !isExcludedPath(filePath)) {
+      filesSet.add(filePath);
     }
   }
+
   const sorted = Array.from(filesSet).sort();
   const files = sorted.length > 0 ? sorted.slice(0, MAX_GIT_FILES) : undefined;
 
@@ -76,23 +106,58 @@ export async function getGitContext(cwd?: string): Promise<GitContext> {
 }
 
 /**
+ * Parse NUL-delimited `git config --get-regexp -z '^user\.(name|email)$'` output.
+ * Later entries override earlier ones (matching `git config` scope precedence).
+ */
+export function parseGitIdentityOutput(raw: string): { name?: string; email?: string } {
+  const identity: { name?: string; email?: string } = {};
+  for (const entry of raw.split('\0')) {
+    if (!entry) continue;
+    const newlineIndex = entry.indexOf('\n');
+    if (newlineIndex === -1) continue;
+    const key = entry.slice(0, newlineIndex).trim().toLowerCase();
+    const value = entry.slice(newlineIndex + 1).trim();
+    if (!value) continue;
+    if (key === 'user.name') identity.name = value;
+    else if (key === 'user.email') identity.email = value;
+  }
+  return identity;
+}
+
+/**
+ * Get current git context (branch, commit, changed files)
+ * Returns undefined values if not in a git repository
+ *
+ * Uses a single `git status --porcelain=v2 --branch -z --untracked-files=all`
+ * invocation so checkpoint saves pay only one subprocess spawn instead of five.
+ *
+ * @param cwd - Optional working directory for git commands (defaults to process.cwd())
+ */
+export async function getGitContext(cwd?: string): Promise<GitContext> {
+  // --no-optional-locks prevents `git status` from taking .git/index.lock while
+  // concurrent git commands run; --no-ahead-behind skips upstream commit walking.
+  const statusOut = await runGit(
+    ['--no-optional-locks', 'status', '--porcelain=v2', '--branch', '--no-ahead-behind', '-z', '--untracked-files=all'],
+    cwd
+  );
+  if (statusOut === null) {
+    return {};
+  }
+  return parseGitStatusPorcelainV2(statusOut);
+}
+
+/**
  * Read the configured git identity (user.name / user.email) at the given
  * directory. Missing config or any git failure yields an empty result.
  *
  * @param cwd - Working directory for git commands (defaults to process.cwd())
  */
 export async function getGitIdentity(cwd?: string): Promise<{ name?: string; email?: string }> {
-  const [nameOut, emailOut] = await Promise.all([
-    runGit(['config', 'user.name'], cwd),
-    runGit(['config', 'user.email'], cwd)
-  ]);
-
-  const identity: { name?: string; email?: string } = {};
-  const name = nameOut?.trim();
-  const email = emailOut?.trim();
-  if (name) identity.name = name;
-  if (email) identity.email = email;
-  return identity;
+  const configOut = await runGit(['config', '--get-regexp', '-z', '^user\\.(name|email)$'], cwd);
+  if (configOut === null) {
+    return {};
+  }
+  return parseGitIdentityOutput(configOut);
 }
 
 /**

@@ -283,7 +283,7 @@ export async function listBriefs(projectPath: string): Promise<Brief[]> {
   const briefs = await Promise.all(
     [...ids].map(async (id) => {
       try {
-        return await getBrief(resolvedProjectPath, id);
+        return (await getStoredBrief(resolvedProjectPath, id))?.brief ?? null;
       } catch (error: any) {
         getLogger().warn(`skipping unreadable brief '${id}': ${error?.message ?? 'parse error'}`);
         return null;
@@ -299,10 +299,9 @@ export async function listBriefs(projectPath: string): Promise<Brief[]> {
 }
 
 /**
- * Get the currently active brief for a workspace.
+ * Internal helper when the caller has already validated and resolved projectPath.
  */
-export async function getActiveBrief(projectPath: string): Promise<Brief | null> {
-  const resolvedProjectPath = await resolveWorkspace(projectPath);
+export async function getActiveBriefResolved(resolvedProjectPath: string): Promise<Brief | null> {
   const briefId = await resolveActiveBriefId(resolvedProjectPath);
   if (!briefId) {
     return null;
@@ -313,7 +312,7 @@ export async function getActiveBrief(projectPath: string): Promise<Brief | null>
   // recall(). An explicit getBrief(id) still throws — see getBrief.
   let brief: Brief | null;
   try {
-    brief = await getBrief(resolvedProjectPath, briefId);
+    brief = (await getStoredBrief(resolvedProjectPath, briefId))?.brief ?? null;
   } catch (error: any) {
     getLogger().warn(
       `active brief '${briefId}' is unreadable, ignoring: ${error?.message ?? 'parse error'}`
@@ -329,13 +328,21 @@ export async function getActiveBrief(projectPath: string): Promise<Brief | null>
 }
 
 /**
+ * Get the currently active brief for a workspace.
+ */
+export async function getActiveBrief(projectPath: string): Promise<Brief | null> {
+  const resolvedProjectPath = await resolveWorkspace(projectPath);
+  return getActiveBriefResolved(resolvedProjectPath);
+}
+
+/**
  * Set the active brief for a workspace.
  */
 export async function setActiveBrief(projectPath: string, briefId: string): Promise<void> {
   const resolvedProjectPath = await resolveWorkspace(projectPath);
   validateBriefId(briefId);
 
-  const brief = await getBrief(resolvedProjectPath, briefId);
+  const brief = (await getStoredBrief(resolvedProjectPath, briefId))?.brief ?? null;
   if (!brief) {
     throw new Error(`Brief '${briefId}' does not exist`);
   }

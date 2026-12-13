@@ -1,13 +1,14 @@
 ---
 name: brief-status
 description: Reports progress against the active Goldfish brief, with checkpoints and docs/plans as evidence. Use when the user asks for progress against current project direction, wants a status check on the active brief, or needs evidence-backed assessment across briefs, checkpoints, and docs/plans
+argument-hint: "[brief-id]"
 ---
 
 # Brief Status
 
 ## Workspace binding
 
-For user-level MCP registrations, pass workspace as the conversation's host-native absolute project root on every checkpoint, brief, and current-project recall call. In a git worktree, pass the worktree path, not the main checkout. Change it when you enter or leave a worktree. Omission and "current" work only with fixed absolute GOLDFISH_WORKSPACE or supported legacy Roots. recall({ workspace: "all" }) is explicit cross-project search, never a fallback; it is invalid for checkpoint and brief. Cwd, registry, and parent-walk candidates are suggestions only. If unbound, retry with {"workspace":"<absolute-project-root>"}.
+Pass the conversation's host-native absolute project root as `workspace` on every current-project call (omission works only with fixed absolute GOLDFISH_WORKSPACE or supported legacy Roots). In a git worktree, pass the worktree path, not the main checkout. Change it when you enter or leave a worktree.
 
 ## Core Split
 
@@ -19,27 +20,19 @@ Assess status from three sources:
 
 ## Workflow
 
-### 1. Load the current brief
+### 1. Load the active brief and recent evidence in one call
 
 ```ts
-recall({ workspace: "/absolute/path/to/project", limit: 0 })
+recall({ workspace: "/absolute/path/to/project", days: 7, limit: 20 })
 ```
 
-If the user asks about a specific brief, fetch it directly:
+Single-workspace `recall` returns both the active brief (or a stale notice) and recent checkpoints together—no separate brief-only call is needed.
 
-```ts
-brief({ action: "get", id: "brief-id", workspace: "/absolute/path/to/project" })
-```
+- If the user asks about a specific non-active brief, or a stale notice hid the brief body, fetch it with `brief({ action: "get", id: "brief-id", workspace: "/absolute/path/to/project" })`.
+- If the brief spans more than 7 days or work is interleaved across efforts, filter by `briefId` (using the `ID:` shown on the brief). If output indicates more records, continue with `offset`.
+- Keep the initial pass compact; only call `recall` with `full: true` for specific checkpoints (for example via `search: "<checkpoint_id>"`) when you need file lists or detailed evidence.
 
-### 2. Pull recent evidence
-
-```ts
-recall({ workspace: "/absolute/path/to/project", days: 7, limit: 20, full: true })
-```
-
-Use `full: true` when you need files, git context, or detailed checkpoint metadata.
-
-### 3. Read `docs/plans/` when execution detail matters
+### 2. Read `docs/plans/` when execution detail matters
 
 Use project plan docs to understand implementation sequencing, task lists, and status headers. Do not trust the status header blindly. Verify it against checkpoints.
 

@@ -1,6 +1,7 @@
-import { create, insert, search } from '@orama/orama'
+import { create, insertMultiple, search } from '@orama/orama'
 import { tokenizer as oramaTokenizer } from '@orama/orama/components'
 import type { Checkpoint } from './types'
+import { compareIsoTimestamps } from './timestamps'
 
 
 /**
@@ -88,7 +89,10 @@ interface SearchDocument {
   files: string
 }
 
+let identityHashCount = 0
+
 function checkpointSearchIdentity(checkpoint: Checkpoint): string {
+  identityHashCount += 1
   return Bun.hash(JSON.stringify([
     checkpoint.id,
     checkpoint.timestamp,
@@ -190,34 +194,80 @@ function createSearchTokenizer() {
   const tokenizer = oramaTokenizer.createTokenizer({ language: 'english', stemming: true })
   const tokenizeWords = tokenizer.tokenize.bind(tokenizer)
   tokenizer.tokenize = (raw, language, prop, withCache) => {
-    const { versions, rest } = splitVersions(raw)
-    return [...new Set([
-      ...tokenizeWords(rest, language, prop, withCache),
-      ...tokenizeWords(compoundParts(rest), language, prop, withCache),
-      ...versions
-    ])]
+    if (!raw) return []
+
+    let versions: string[] | null = null
+    let rest = raw
+    if (raw.includes('.')) {
+      const matches = [...raw.matchAll(VERSION_PATTERN)]
+      if (matches.length > 0) {
+        versions = matches.map(match => match[1]!)
+        rest = raw.replace(VERSION_PATTERN, ' ')
+      }
+    }
+
+    const baseTokens = tokenizeWords(rest, language, prop, withCache)
+    const hasCompound = rest.includes('-') || rest.includes('_')
+    if (!hasCompound && !versions) {
+      return [...new Set(baseTokens)]
+    }
+
+    const combined = new Set(baseTokens)
+    if (hasCompound) {
+      const parts = compoundParts(rest)
+      if (parts) {
+        for (const token of tokenizeWords(parts, language, prop, withCache)) {
+          combined.add(token)
+        }
+      }
+    }
+    if (versions) {
+      for (const version of versions) {
+        combined.add(version)
+      }
+    }
+    return [...combined]
   }
   return tokenizer
 }
 
+let sharedExplainTokenizer: ReturnType<typeof createSearchTokenizer> | null = null
+
+function getExplainTokenizer() {
+  if (!sharedExplainTokenizer) {
+    sharedExplainTokenizer = createSearchTokenizer()
+  }
+  return sharedExplainTokenizer
+}
+
+/** Test hook: verify explainMatch does not grow the shared tokenizer cache. */
+export function __getExplainTokenizerCacheSizeForTests(): number {
+  return sharedExplainTokenizer?.normalizationCache.size ?? 0
+}
+
 /** Quote the strongest matching source passage, including stem and prefix hits. */
 export function explainMatch(checkpoint: Checkpoint, query: string): Checkpoint['match'] {
-  const tokenizer = createSearchTokenizer()
-  const terms = tokenizer.tokenize(query)
+  const tokenizer = getExplainTokenizer()
+  const terms = tokenizer.tokenize(query, undefined, undefined, false)
   const { id, ...fields } = toSearchDocument(checkpoint, '')
+  const lowerQuery = query.toLowerCase()
   let best: Checkpoint['match']
   let bestScore = 0
   for (const [field, text] of Object.entries(fields)) {
     if (!text) continue
-    const words = tokenizer.tokenize(text)
+    const words = tokenizer.tokenize(text, undefined, undefined, false)
     const score = terms.filter(term => words.some(word => word.startsWith(term))).length
     if (score <= bestScore) continue
     bestScore = score
-    const exact = text.toLowerCase().indexOf(query.toLowerCase())
+    const exact = text.toLowerCase().indexOf(lowerQuery)
     let position = exact
     if (position < 0) {
       for (const part of text.matchAll(/\S+/g)) {
-        if (tokenizer.tokenize(part[0]).some(word => terms.some(term => word.startsWith(term)))) {
+        const lowerPart = part[0].toLowerCase()
+        if (
+          terms.some(term => lowerPart.startsWith(term)) ||
+          tokenizer.tokenize(part[0], undefined, undefined, false).some(word => terms.some(term => word.startsWith(term)))
+        ) {
           position = part.index
           break
         }
@@ -237,6 +287,14 @@ function queryTerms(query: string): string[] {
   return [...new Set([...words, ...versions])]
 }
 
+interface IndexedEntry {
+  docId: string
+  id: string
+  timestamp: string
+  description: string
+  filePath?: string | undefined
+}
+
 async function buildIndex(checkpoints: Checkpoint[]) {
   const db = await create({
     schema: SEARCH_SCHEMA,
@@ -246,19 +304,28 @@ async function buildIndex(checkpoints: Checkpoint[]) {
   })
 
   const documentIds = getSearchDocumentIds(checkpoints)
+  const docs = new Array<SearchDocument>(checkpoints.length)
+  const entries = new Array<IndexedEntry>(checkpoints.length)
   for (let index = 0; index < checkpoints.length; index++) {
-    await insert(db, toSearchDocument(checkpoints[index]!, documentIds[index]!))
+    const checkpoint = checkpoints[index]!
+    const docId = documentIds[index]!
+    docs[index] = toSearchDocument(checkpoint, docId)
+    entries[index] = {
+      docId,
+      id: checkpoint.id,
+      timestamp: checkpoint.timestamp,
+      description: checkpoint.description,
+      filePath: checkpoint.filePath
+    }
+  }
+  if (docs.length > 0) {
+    await insertMultiple(db, docs, 500)
   }
 
-  return db
+  return { db, documentCount: checkpoints.length, entries }
 }
 
-type OramaInstance = Awaited<ReturnType<typeof buildIndex>>
-
-interface SearchIndex {
-  db: OramaInstance
-  documentCount: number
-}
+type SearchIndex = Awaited<ReturnType<typeof buildIndex>>
 
 interface IndexCacheEntry extends SearchIndex {
   fingerprint: string
@@ -282,17 +349,18 @@ const INDEX_CACHE_MAX_SCOPES = 8
 let indexCacheHits = 0
 let indexCacheMisses = 0
 
-/** Test hook: observe index reuse without depending on timing. */
-export function __getSearchIndexCacheStatsForTests(): { hits: number; misses: number } {
-  return { hits: indexCacheHits, misses: indexCacheMisses }
+/** Test hook: observe index reuse and identity hashing without depending on timing. */
+export function __getSearchIndexCacheStatsForTests(): {
+  hits: number
+  misses: number
+  identityHashes: number
+} {
+  return { hits: indexCacheHits, misses: indexCacheMisses, identityHashes: identityHashCount }
 }
 
 async function getIndex(checkpoints: Checkpoint[], cacheKey?: SearchCacheKey): Promise<SearchIndex> {
   if (!cacheKey) {
-    return {
-      db: await buildIndex(checkpoints),
-      documentCount: checkpoints.length
-    }
+    return buildIndex(checkpoints)
   }
 
   const cached = indexCache.get(cacheKey.scope)
@@ -304,10 +372,7 @@ async function getIndex(checkpoints: Checkpoint[], cacheKey?: SearchCacheKey): P
   if (cached?.idleRelease) clearTimeout(cached.idleRelease)
 
   indexCacheMisses += 1
-  const index = {
-    db: await buildIndex(checkpoints),
-    documentCount: checkpoints.length
-  }
+  const index = await buildIndex(checkpoints)
 
   if (!indexCache.has(cacheKey.scope) && indexCache.size >= INDEX_CACHE_MAX_SCOPES) {
     const oldestScope = indexCache.keys().next().value
@@ -324,6 +389,38 @@ async function getIndex(checkpoints: Checkpoint[], cacheKey?: SearchCacheKey): P
   return index
 }
 
+function mapCheckpointsById(checkpoints: Checkpoint[], entries: IndexedEntry[]): Map<string, Checkpoint> {
+  const checkpointsById = new Map<string, Checkpoint>()
+  if (checkpoints.length === entries.length) {
+    let exactMatch = true
+    for (let i = 0; i < checkpoints.length; i++) {
+      const cp = checkpoints[i]!
+      const entry = entries[i]!
+      if (
+        cp.id !== entry.id ||
+        cp.timestamp !== entry.timestamp ||
+        cp.description !== entry.description ||
+        cp.filePath !== entry.filePath
+      ) {
+        exactMatch = false
+        break
+      }
+    }
+    if (exactMatch) {
+      for (let i = 0; i < checkpoints.length; i++) {
+        checkpointsById.set(entries[i]!.docId, checkpoints[i]!)
+      }
+      return checkpointsById
+    }
+  }
+
+  const documentIds = getSearchDocumentIds(checkpoints)
+  for (let index = 0; index < checkpoints.length; index++) {
+    checkpointsById.set(documentIds[index]!, checkpoints[index]!)
+  }
+  return checkpointsById
+}
+
 export async function searchCheckpoints(
   query: string,
   checkpoints: Checkpoint[],
@@ -333,13 +430,8 @@ export async function searchCheckpoints(
     return checkpoints
   }
 
-  const { db, documentCount } = await getIndex(checkpoints, cacheKey)
-
-  const checkpointsById = new Map<string, Checkpoint>()
-  const documentIds = getSearchDocumentIds(checkpoints)
-  for (let index = 0; index < checkpoints.length; index++) {
-    checkpointsById.set(documentIds[index]!, checkpoints[index]!)
-  }
+  const { db, documentCount, entries } = await getIndex(checkpoints, cacheKey)
+  const checkpointsById = mapCheckpointsById(checkpoints, entries)
 
   // Two-pass strategy: prefer documents that contain every query term, and
   // fall back to any-term matches when no document contains them all.
@@ -418,10 +510,9 @@ export async function searchCheckpoints(
     if (scoreB !== scoreA) {
       return scoreB - scoreA
     }
-    const timeA = new Date(a.timestamp).getTime()
-    const timeB = new Date(b.timestamp).getTime()
-    if (timeB !== timeA) {
-      return timeB - timeA
+    const timeDifference = compareIsoTimestamps(b.timestamp, a.timestamp)
+    if (timeDifference !== 0) {
+      return timeDifference
     }
     return a.id.localeCompare(b.id)
   })

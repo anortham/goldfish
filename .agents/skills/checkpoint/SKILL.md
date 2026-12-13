@@ -1,13 +1,14 @@
 ---
 name: checkpoint
 description: Saves developer context to Goldfish memory as a structured markdown checkpoint. Use when a consequential decision, a surprising failure, or unfinished work must survive the session, not for routine edits or commits
+argument-hint: "[summary of decision, failure, or next step]"
 ---
 
 # Checkpoint — Save Developer Memory
 
 ## Workspace binding
 
-For user-level MCP registrations, pass workspace as the conversation's host-native absolute project root on every checkpoint, brief, and current-project recall call. In a git worktree, pass the worktree path, not the main checkout. Change it when you enter or leave a worktree. Omission and "current" work only with fixed absolute GOLDFISH_WORKSPACE or supported legacy Roots. recall({ workspace: "all" }) is explicit cross-project search, never a fallback; it is invalid for checkpoint and brief. Cwd, registry, and parent-walk candidates are suggestions only. If unbound, retry with {"workspace":"<absolute-project-root>"}.
+Pass the conversation's host-native absolute project root as `workspace` on every current-project call (omission works only with fixed absolute GOLDFISH_WORKSPACE or supported legacy Roots). In a git worktree, pass the worktree path, not the main checkout. Change it when you enter or leave a worktree.
 
 ## When to Checkpoint
 
@@ -71,7 +72,7 @@ Use `type` to classify your checkpoint for better searchability:
 - `type: "incident"` → include `context` + `evidence`
 - `type: "learning"` → include `impact`
 
-All types benefit from `symbols`, `next`, and `impact`.
+All types benefit from `symbols`, `next`, `impact`, and `unknowns` (open questions/risks surfaced by `/handoff` and `recall({ workspace: "/absolute/path/to/project", resume: true })`).
 
 When a decision replaces an earlier one, include its verified checkpoint ID in `supersedes: ["checkpoint_5e18d7d3"]`.
 List only records this checkpoint replaces in the same project. Explain why the decision changed.
@@ -81,25 +82,11 @@ Populate `symbols` with the key functions, classes, or modules you touched (e.g.
 
 ## Tags — Think About Future Search
 
-Recall search (BM25 ranking) indexes tags. Write them for **discoverability** — how would future-you search for this?
+Recall search (BM25 ranking) indexes tags. Combine 1–2 category tags (`feature`, `bug-fix`, `refactor`, `decision`, `blocked`, area) with 3–5 concept/synonym tags representing terms a future search might use that do not appear verbatim in the prose.
 
-**Category tags** (1-2):
-- **Type:** `feature`, `bug-fix`, `refactor`, `docs`, `test`
-- **Area:** `auth`, `api`, `ui`, `database`, `build`
-- **Status:** `wip`, `blocked`, `discovery`, `decision`
-
-**Concept tags** (3-6) — the important part:
-- Include **synonyms and related terms** for the core topic
-- Include **the problem domain**, not just the solution
-- Think: "what words might I use when searching for this later?"
-
-Example: a checkpoint about implementing retry logic for payment webhooks:
-- BAD tags: `["bug-fix", "payments"]`
-- GOOD tags: `["bug-fix", "payments", "retry", "resilience", "webhooks", "fault-tolerance", "idempotency"]`
-
-Example: a decision to use WebSockets over SSE for real-time updates:
-- BAD tags: `["decision", "api"]`
-- GOOD tags: `["decision", "real-time", "websockets", "sse", "push", "streaming", "notifications"]`
+Example (payment webhook retry logic):
+- BAD: `["bug-fix", "payments"]`
+- GOOD: `["bug-fix", "payments", "retry", "resilience", "webhooks", "idempotency"]`
 
 ## What Gets Captured Automatically
 

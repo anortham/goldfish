@@ -1,13 +1,14 @@
 ---
 name: recall
 description: Restores the active brief and prior checkpoints from Goldfish memory, filtered by time, search, type, tags, file, or symbol. Use when resuming prior work, after context loss or compaction, searching for a past decision, or when the user asks what happened previously
+argument-hint: "[query or filter]"
 ---
 
 # Recall
 
 ## Workspace binding
 
-For user-level MCP registrations, pass workspace as the conversation's host-native absolute project root on every checkpoint, brief, and current-project recall call. In a git worktree, pass the worktree path, not the main checkout. Change it when you enter or leave a worktree. Omission and "current" work only with fixed absolute GOLDFISH_WORKSPACE or supported legacy Roots. recall({ workspace: "all" }) is explicit cross-project search, never a fallback; it is invalid for checkpoint and brief. Cwd, registry, and parent-walk candidates are suggestions only. If unbound, retry with {"workspace":"<absolute-project-root>"}.
+Pass the conversation's host-native absolute project root as `workspace` on every current-project call (omission works only with fixed absolute GOLDFISH_WORKSPACE or supported legacy Roots). In a git worktree, pass the worktree path, not the main checkout. Change it when you enter or leave a worktree.
 
 ## When To Use
 

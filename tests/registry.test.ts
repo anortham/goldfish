@@ -209,6 +209,24 @@ describe('Register project', () => {
     expect(registry.projects).toHaveLength(1);
   });
 
+  it('re-registers a project if registry.json is deleted or externally cleared after registration', async () => {
+    const projectPath = join(TEST_DIR, 'reregister-test');
+    await mkdir(projectPath, { recursive: true });
+
+    await registerProject(projectPath, GOLDFISH_DIR);
+    expect((await getRegistry(GOLDFISH_DIR)).projects).toHaveLength(1);
+
+    // Externally clear registry.json
+    await writeFile(join(GOLDFISH_DIR, 'registry.json'), JSON.stringify({ projects: [] }), 'utf-8');
+    await registerProject(projectPath, GOLDFISH_DIR);
+    expect((await getRegistry(GOLDFISH_DIR)).projects).toHaveLength(1);
+
+    // Externally delete registry.json
+    await rm(join(GOLDFISH_DIR, 'registry.json'), { force: true });
+    await registerProject(projectPath, GOLDFISH_DIR);
+    expect((await getRegistry(GOLDFISH_DIR)).projects).toHaveLength(1);
+  });
+
   it('deduplicates Windows paths that differ only by drive-letter case', async () => {
     const projectPath = join(TEST_DIR, 'case-dedup-test');
     await mkdir(projectPath, { recursive: true });

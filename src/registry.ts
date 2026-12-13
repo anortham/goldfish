@@ -126,6 +126,34 @@ async function dropDeadEntries(projects: RegisteredProject[]): Promise<Registere
   return projects.filter((_, index) => checks[index]);
 }
 
+interface RegistryCacheEntry {
+  fingerprint: string;
+  keys: Set<string>;
+}
+
+const registryCache = new Map<string, RegistryCacheEntry>();
+const REGISTRY_CACHE_MAX_ENTRIES = 16;
+
+async function statRegistryFingerprint(filePath: string): Promise<string | null> {
+  try {
+    const stats = await stat(filePath);
+    return `${stats.size}:${stats.mtimeMs}:${stats.ctimeMs}:${stats.ino}`;
+  } catch {
+    return null;
+  }
+}
+
+function cacheRegistryKeys(filePath: string, fingerprint: string, projects: RegisteredProject[]): void {
+  if (!registryCache.has(filePath) && registryCache.size >= REGISTRY_CACHE_MAX_ENTRIES) {
+    const oldest = registryCache.keys().next().value;
+    if (oldest !== undefined) registryCache.delete(oldest);
+  }
+  registryCache.set(filePath, {
+    fingerprint,
+    keys: new Set(projects.map(p => registryPathKey(p.path)))
+  });
+}
+
 /**
  * Register a project in the cross-project registry.
  * Idempotent - if the project path already exists, this is a no-op.
@@ -138,7 +166,18 @@ async function dropDeadEntries(projects: RegisteredProject[]): Promise<Registere
 export async function registerProject(projectPath: string, registryDir?: string): Promise<void> {
   const dir = registryDir ?? getGoldfishHomeDir();
   const absolutePath = normalizePath(projectPath);
+  const targetKey = registryPathKey(absolutePath);
   const filePath = join(dir, 'registry.json');
+
+  // Stat-validated fast path: skip mkdir, read, and JSON.parse when registry.json
+  // is unchanged on disk and already contains this project.
+  const currentFingerprint = await statRegistryFingerprint(filePath);
+  if (currentFingerprint) {
+    const cached = registryCache.get(filePath);
+    if (cached && cached.fingerprint === currentFingerprint && cached.keys.has(targetKey)) {
+      return;
+    }
+  }
 
   // Ensure directory exists before acquiring lock (lock file needs the dir)
   await mkdir(dir, { recursive: true });
@@ -147,7 +186,13 @@ export async function registerProject(projectPath: string, registryDir?: string)
   // independent projects don't contend on the single registry lock file.
   try {
     const existing = await getRegistry(dir);
-    if (existing.projects.some(p => registryPathKey(p.path) === registryPathKey(absolutePath))) {
+    if (currentFingerprint) {
+      const afterFingerprint = await statRegistryFingerprint(filePath);
+      if (afterFingerprint === currentFingerprint) {
+        cacheRegistryKeys(filePath, currentFingerprint, existing.projects);
+      }
+    }
+    if (existing.projects.some(p => registryPathKey(p.path) === targetKey)) {
       return;
     }
   } catch {
@@ -160,8 +205,10 @@ export async function registerProject(projectPath: string, registryDir?: string)
     const registry = await loadRegistryForWrite(filePath);
 
     // Check for existing entry (idempotent, separator- and case-normalized)
-    const exists = registry.projects.some(p => registryPathKey(p.path) === registryPathKey(absolutePath));
+    const exists = registry.projects.some(p => registryPathKey(p.path) === targetKey);
     if (exists) {
+      const fp = await statRegistryFingerprint(filePath);
+      if (fp) cacheRegistryKeys(filePath, fp, registry.projects);
       return;
     }
 
@@ -179,6 +226,8 @@ export async function registerProject(projectPath: string, registryDir?: string)
     registry.projects = [...liveProjects, entry];
 
     await atomicWriteFile(filePath, JSON.stringify(registry, null, 2));
+    const fp = await statRegistryFingerprint(filePath);
+    if (fp) cacheRegistryKeys(filePath, fp, registry.projects);
   });
 }
 
@@ -209,6 +258,7 @@ export async function unregisterProject(projectPath: string, registryDir?: strin
       registry.projects = filtered;
 
       await atomicWriteFile(filePath, JSON.stringify(registry, null, 2));
+      registryCache.delete(filePath);
     }
   });
 }

@@ -4,8 +4,7 @@
 
 import { readFile, realpath } from 'fs/promises';
 import { isAbsolute, join, relative, sep } from 'path';
-import { getBrief } from '../briefs.js';
-import { formatActorLine, saveCheckpoint } from '../checkpoints.js';
+import { formatActorLine, saveCheckpointWithMeta } from '../checkpoints.js';
 import { getFishEmoji } from '../emoji.js';
 import type { CheckpointArgs, CheckpointInput, ObservedActor } from '../types.js';
 import { assertProjectWorkspace, resolveWorkspace } from '../workspace.js';
@@ -143,7 +142,7 @@ export async function handleCheckpoint(args: CheckpointArgs, observed?: Observed
     workspace: ws
   };
 
-  const checkpoint = await saveCheckpoint(checkpointInput, observed);
+  const { checkpoint, activeBrief } = await saveCheckpointWithMeta(checkpointInput, observed);
 
   // Build readable markdown response
   const MAX_FILES = 10;
@@ -184,20 +183,13 @@ export async function handleCheckpoint(args: CheckpointArgs, observed?: Observed
   // Quality nudges based on checkpoint type
   const nudges: string[] = [];
 
-  if (briefId) {
-    try {
-      const brief = await getBrief(ws, briefId);
-      if (brief) {
-        const updatedAt = brief.updated ?? brief.created;
-        const daysSinceUpdated = Math.floor((Date.now() - new Date(updatedAt).getTime()) / 86_400_000);
-        if (daysSinceUpdated >= BRIEF_UPDATE_NUDGE_DAYS) {
-          nudges.push(
-            `💡 Active brief "${brief.title}" not updated in ${daysSinceUpdated}d — still the direction? Update or complete it.`
-          );
-        }
-      }
-    } catch {
-      // Best-effort — a missing or unreadable brief never blocks the save response
+  if (activeBrief) {
+    const updatedAt = activeBrief.updated ?? activeBrief.created;
+    const daysSinceUpdated = Math.floor((Date.now() - new Date(updatedAt).getTime()) / 86_400_000);
+    if (daysSinceUpdated >= BRIEF_UPDATE_NUDGE_DAYS) {
+      nudges.push(
+        `💡 Active brief "${activeBrief.title}" not updated in ${daysSinceUpdated}d — still the direction? Update or complete it.`
+      );
     }
   }
   if (type === 'decision') {

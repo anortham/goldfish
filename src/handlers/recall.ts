@@ -3,6 +3,7 @@
  */
 
 import { stat } from 'fs/promises';
+import { isAbsolute, relative, sep } from 'path';
 import { formatActorLine } from '../checkpoints.js';
 import { recall as recallFunc, STALE_AFTER_DAYS } from '../recall.js';
 import { getMemoriesDir, resolveWorkspace } from '../workspace.js';
@@ -41,16 +42,33 @@ async function resolveWorkspacePath(workspace?: string): Promise<string> {
   return await resolveWorkspace(workspace);
 }
 
+function formatCheckpointFilePath(filePath: string, workspacePath?: string): string {
+  if (workspacePath && workspacePath !== '(cross-project)') {
+    const rel = relative(workspacePath, filePath);
+    if (rel && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)) {
+      return rel.replace(/\\/g, '/');
+    }
+  }
+  return filePath.replace(/\\/g, '/');
+}
+
 /**
  * Format a single checkpoint as a markdown section
  */
-function formatCheckpoint(checkpoint: Checkpoint & { workspace?: string }): string {
+function formatCheckpoint(
+  checkpoint: Checkpoint & { workspace?: string },
+  fullMode = false,
+  workspacePath?: string
+): string {
   const lines: string[] = [];
 
   // H3 header: ### 2026-02-16 15:30 checkpoint_abc12345
   const ts = checkpoint.timestamp;
   const dateTime = ts.replace('T', ' ').replace(/:\d{2}(\.\d+)?Z$/, '');
   lines.push(`### ${dateTime} ${checkpoint.id}`);
+  if (fullMode && checkpoint.filePath) {
+    lines.push(`File: ${formatCheckpointFilePath(checkpoint.filePath, workspacePath)}`);
+  }
   if (checkpoint.supersededBy?.length) lines.push(`Superseded by: ${checkpoint.supersededBy.join(', ')}`);
   if (checkpoint.supersedes?.length) lines.push(`Supersedes: ${checkpoint.supersedes.join(', ')}`);
   if (checkpoint.match) lines.push(`Match (${checkpoint.match.field}): ${checkpoint.match.passage}`);
@@ -144,6 +162,7 @@ function formatCheckpoint(checkpoint: Checkpoint & { workspace?: string }): stri
 function formatActiveBrief(brief: Brief): string {
   const lines: string[] = [];
   lines.push(`## Active Brief: ${brief.title} (${brief.status})`);
+  lines.push(`ID: ${brief.id}`);
   lines.push(`Updated: ${brief.updated}`);
   const briefTags = safeArray(brief.tags);
   if (briefTags && briefTags.length > 0) {
@@ -168,7 +187,7 @@ function formatStaleBriefNotice(notice: StaleBriefNotice): string {
   const age = notice.daysSinceActivity > notice.scanWindowDays
     ? `${notice.scanWindowDays}d+`
     : `${notice.daysSinceActivity}d`;
-  return `⚠️ Active brief "${notice.title}" untouched ${age} — complete or archive it, or update it if it's still the direction.${gist}`;
+  return `⚠️ Active brief "${notice.title}" untouched ${age} (ID: ${notice.id}) — complete or archive it, or update it if it's still the direction.${gist}`;
 }
 
 type RecallDependency = (args: RecallArgs) => Promise<RecallResult>;
@@ -185,10 +204,12 @@ export async function handleRecall(
     args.workspace === 'all' ? args : { ...args, workspace: resolvedPath }
   );
 
-  // Capture diagnostic info
+  // Capture diagnostic info (skip extra stat when recall already proved .memories/ exists)
   const memoriesDir = resolvedPath !== '(cross-project)' ? getMemoriesDir(resolvedPath) : null;
-  let memoriesExists = false;
-  if (memoriesDir) {
+  let memoriesExists = Boolean(
+    result.checkpoints.length > 0 || result.activeBrief || result.staleBrief
+  );
+  if (memoriesDir && !memoriesExists) {
     try {
       const stats = await stat(memoriesDir);
       memoriesExists = stats.isDirectory();
@@ -266,7 +287,7 @@ export async function handleRecall(
     const fullMode = Boolean(args.full);
     let used = 0;
     for (const checkpoint of result.checkpoints) {
-      let block = formatCheckpoint(checkpoint);
+      let block = formatCheckpoint(checkpoint, fullMode, resolvedPath);
       if (fullMode && shown === 0 && block.length > FULL_MODE_CHAR_BUDGET) {
         // A restriction at the end of the action must survive the description budget.
         const action = checkpoint.next ? block.indexOf(checkpoint.next) + checkpoint.next.length : 0;

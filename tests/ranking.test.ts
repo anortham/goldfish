@@ -510,4 +510,36 @@ describe('Search index cache', () => {
     expect(results).toHaveLength(2);
     expect(results.every(checkpoint => checkpoint.id === 'cp_identical')).toBe(true);
   });
+
+  it('skips re-hashing checkpoints on a full-corpus cache hit and hashes once on a cache miss', async () => {
+    const { __getSearchIndexCacheStatsForTests } = await import('../src/ranking');
+    const key = { scope: '/tmp/ws-cache-hash-count', fingerprint: 'fp-hash-1' };
+
+    const beforeMiss = __getSearchIndexCacheStatsForTests();
+    const first = await searchCheckpoints('payment', corpus, key);
+    const afterMiss = __getSearchIndexCacheStatsForTests();
+    const second = await searchCheckpoints('webhook', corpus, key);
+    const afterHit = __getSearchIndexCacheStatsForTests();
+
+    expect(first[0]!.id).toBe('cp_cache_a');
+    expect(second[0]!.id).toBe('cp_cache_b');
+    // Miss hashes each checkpoint once (during buildIndex), not twice.
+    expect(afterMiss.identityHashes - beforeMiss.identityHashes).toBe(corpus.length);
+    // Cache hit on matching corpus does zero identity hashes.
+    expect(afterHit.identityHashes - afterMiss.identityHashes).toBe(0);
+  });
+
+  it('explainMatch returns passages without growing the shared tokenizer cache', async () => {
+    const { explainMatch, __getExplainTokenizerCacheSizeForTests } = await import('../src/ranking');
+    const sample: Checkpoint = {
+      id: 'cp_explain_cache',
+      timestamp: '2026-01-01T10:00:00.000Z',
+      description: 'Investigated unique_token_alpha_9912 and version 2.41.1 rollout across billing-service'
+    };
+
+    const match = explainMatch(sample, 'billing 2.41.1');
+    expect(match?.field).toBe('description');
+    expect(match?.passage).toContain('2.41.1');
+    expect(__getExplainTokenizerCacheSizeForTests()).toBe(0);
+  });
 });

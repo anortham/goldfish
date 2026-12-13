@@ -934,6 +934,7 @@ describe('Readable markdown responses', () => {
       // Action-oriented nudge line with a short gist, no full brief section
       expect(text).toContain('⚠️');
       expect(text).toContain('Active brief "Stale Plan" untouched 14d');
+      expect(text).toContain('(ID: stale-plan)');
       expect(text).toContain('complete or archive');
       expect(text).toContain('Gist: Plan content here');
       expect(text).not.toContain('## Active Brief:');
@@ -1893,6 +1894,31 @@ describe('Token efficiency', () => {
     expect(text).not.toMatch(/^\s*\{/);
     expect(text).not.toMatch(/^\s*\[/);
     expect(text).not.toContain('":');
+  });
+
+  it('includes active brief ID and full-mode checkpoint File path without bloating compact mode', async () => {
+    await saveBrief({
+      id: 'billing-v2',
+      title: 'Billing v2',
+      content: 'Migrate billing to Stripe.',
+      workspace: TEST_DIR,
+      activate: true
+    });
+    const saved = await saveCheckpoint({
+      description: 'Saved checkpoint for source pointers',
+      workspace: TEST_DIR
+    });
+    const relFile = relative(TEST_DIR, saved.filePath!).replace(/\\/g, '/');
+
+    const compact = await handleRecall({ workspace: TEST_DIR });
+    const compactText = compact.content[0]!.text;
+    expect(compactText).toContain('ID: billing-v2');
+    expect(compactText).not.toContain(`File: ${relFile}`);
+
+    const full = await handleRecall({ workspace: TEST_DIR, full: true });
+    const fullText = full.content[0]!.text;
+    expect(fullText).toContain('ID: billing-v2');
+    expect(fullText).toContain(`File: ${relFile}`);
   });
 });
 

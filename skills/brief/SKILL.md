@@ -1,13 +1,14 @@
 ---
 name: brief
 description: Saves and maintains the durable Goldfish brief for a project (goal, constraints, success criteria, status). Use when starting multi-session work, capturing approved project direction, updating goals or constraints, or when the user asks for durable strategic context that should persist across sessions
+argument-hint: "[save | update | complete]"
 ---
 
 # Brief
 
 ## Workspace binding
 
-For user-level MCP registrations, pass workspace as the conversation's host-native absolute project root on every checkpoint, brief, and current-project recall call. In a git worktree, pass the worktree path, not the main checkout. Change it when you enter or leave a worktree. Omission and "current" work only with fixed absolute GOLDFISH_WORKSPACE or supported legacy Roots. recall({ workspace: "all" }) is explicit cross-project search, never a fallback; it is invalid for checkpoint and brief. Cwd, registry, and parent-walk candidates are suggestions only. If unbound, retry with {"workspace":"<absolute-project-root>"}.
+Pass the conversation's host-native absolute project root as `workspace` on every current-project call (omission works only with fixed absolute GOLDFISH_WORKSPACE or supported legacy Roots). In a git worktree, pass the worktree path, not the main checkout. Change it when you enter or leave a worktree.
 
 ## Core Split
 
@@ -44,9 +45,9 @@ Keep the brief compact and stable:
 brief({
   workspace: "/absolute/path/to/project",
   action: "save",
-  title: "Brief API surface around strategic context",
-  content: "## Goal\n\nRename the forward-looking artifact to brief.\n\n## Why Now\n\nHarnesses now own execution planning.\n\n## Constraints\n\nKeep one-release compatibility for plan callers.\n\n## Success Criteria\n\nRecall, skills, hooks, and docs all present brief as canonical.\n\n## References\n\n- docs/plans/2026-04-16-brief-repositioning-design.md",
-  tags: ["memory", "migration"],
+  title: "Stripe billing migration",
+  content: "## Goal\n\nMove subscription billing from legacy invoicing to Stripe.\n\n## Why Now\n\nLegacy processor sunsets next quarter.\n\n## Constraints\n\nZero downtime for existing card subscribers; preserve invoice history.\n\n## Success Criteria\n\nNew signups and renewals run through Stripe with idempotent webhooks.\n\n## References\n\n- docs/plans/stripe-migration-design.md",
+  tags: ["billing", "stripe", "migration"],
   activate: true
 })
 ```
@@ -55,7 +56,7 @@ brief({
 
 - Save a brief when a direction needs to survive session boundaries.
 - Update it when goals, constraints, or success criteria change.
-- Complete it when the direction has landed. Completion preserves checkboxes. Update individual items only with evidence.
+- Complete it when the direction has landed (only when supported by evidence).
 - Archive it when it has been superseded.
 
 Only one brief should be active per workspace.

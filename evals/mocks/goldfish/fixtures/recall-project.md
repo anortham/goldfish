@@ -5,6 +5,7 @@ Memories: /work/acme-api/.memories (found)
 ---
 
 ## Active Brief: Move billing to Stripe (active)
+ID: move-billing-to-stripe
 Updated: 2026-10-02T12:32:23.220Z
 Tags: billing, stripe
 
@@ -38,6 +39,7 @@ The in-house module cannot handle proration or tax, and support spends ~6 hours 
 ## Checkpoints
 
 ### 2026-10-02 12:32 checkpoint_dde51f5e
+File: .memories/2026-10-02/123223_dde5.md
 Tags: tests, ci, dashboard
 Brief: move-billing-to-stripe
 Actor: harness=claude-code user=dev
@@ -48,6 +50,7 @@ Unrelated to billing: bumped vitest and rewrote 9 flaky snapshot tests in the ad
 - **Impact:** CI is green again on main
 
 ### 2026-10-02 12:32 checkpoint_321ce29d
+File: .memories/2026-10-02/123220_321c.md
 Tags: billing, migration, paypal, blocked
 Brief: move-billing-to-stripe
 Type: incident
@@ -64,6 +67,7 @@ The migration script tried to move 412 PayPal subscribers to Stripe, which break
 - **Status:** blocked until the script filters by provider
 
 ### 2026-10-02 12:32 checkpoint_5e18d7d3
+File: .memories/2026-10-02/123215_5e18.md
 Tags: billing, webhooks, idempotency, decision
 Brief: move-billing-to-stripe
 Type: decision
@@ -79,6 +83,7 @@ Replayed `invoice.paid` events double-credited accounts in staging.
 - **Impact:** webhook handler is safe to retry
 
 ### 2026-10-02 12:32 checkpoint_c7e756e0
+File: .memories/2026-10-02/123210_c7e7.md
 Tags: billing, stripe, subscriptions
 Brief: move-billing-to-stripe
 Symbols: StripeBillingService.createSubscription

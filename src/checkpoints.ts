@@ -9,15 +9,16 @@ import { join } from 'path';
 import { userInfo } from 'os';
 import { readFile, writeFile, readdir, rename, unlink, mkdir, stat } from 'fs/promises';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
-import type { Actor, Checkpoint, CheckpointInput, ObservedActor } from './types';
+import type { Actor, Brief, Checkpoint, CheckpointInput, ObservedActor } from './types';
 import { getMemoriesDir, ensureMemoriesDir, resolveWorkspace } from './workspace';
 import { validateTargets } from './supersedes';
 import { getGitContext, getGitIdentity } from './git';
 import { withLock } from './lock';
 import { generateSummary, isSectionLabel } from './summary';
 import { registerProject } from './registry';
-import { getActiveBrief } from './briefs';
+import { getActiveBriefResolved } from './briefs';
 import { getLogger } from './logger';
+import { compareIsoTimestamps } from './timestamps';
 
 interface CheckpointDependencies {
   getGitContext: (cwd?: string) => import('./types').GitContext | Promise<import('./types').GitContext>;
@@ -477,14 +478,19 @@ export function parseJsonCheckpoint(content: string): Checkpoint {
   return checkpoint;
 }
 
+export interface SaveCheckpointResult {
+  checkpoint: Checkpoint;
+  activeBrief: Brief | null;
+}
+
 /**
- * Save a checkpoint as an individual file
- * Uses atomic write-then-rename to prevent corruption
+ * Save a checkpoint as an individual file and return the active brief observed
+ * during the save (avoids a second brief read in tool handlers).
  */
-export async function saveCheckpoint(
+export async function saveCheckpointWithMeta(
   input: CheckpointInput,
   observed?: ObservedActor
-): Promise<Checkpoint> {
+): Promise<SaveCheckpointResult> {
   const projectPath = await resolveWorkspace(input.workspace);
   const timestamp = new Date().toISOString();
   if (input.supersedes !== undefined) {
@@ -493,11 +499,30 @@ export async function saveCheckpoint(
         new Set(ids).size !== ids.length) {
       throw new Error('supersedes must contain one or more distinct checkpoint IDs');
     }
-    validateTargets(ids, await getAllCheckpoints(projectPath), timestamp);
+    validateTargets(ids, (await getAllCheckpointsInternal(projectPath)).checkpoints, timestamp);
   }
-  await ensureMemoriesDir(projectPath);
 
-  const gitContext = await checkpointDependencies.getGitContext(projectPath);
+  // Run independent pre-write work concurrently: directory setup, git status,
+  // git identity, and active brief lookup.
+  const [, gitContext, gitIdentity, activeBrief] = await Promise.all([
+    ensureMemoriesDir(projectPath),
+    Promise.resolve(checkpointDependencies.getGitContext(projectPath)),
+    (async (): Promise<{ name?: string; email?: string }> => {
+      try {
+        return (await checkpointDependencies.getGitIdentity?.(projectPath)) ?? {};
+      } catch {
+        return {};
+      }
+    })(),
+    (async (): Promise<Brief | null> => {
+      try {
+        return await getActiveBriefResolved(projectPath);
+      } catch {
+        // Silently ignore — brief affinity is best-effort
+        return null;
+      }
+    })()
+  ]);
 
   // Generate deterministic ID
   const id = generateCheckpointId(timestamp, input.description);
@@ -536,16 +561,9 @@ export async function saveCheckpoint(
       user = undefined;
     }
 
-    let identity: { name?: string; email?: string } = {};
-    try {
-      identity = (await checkpointDependencies.getGitIdentity?.(projectPath)) ?? {};
-    } catch {
-      identity = {};
-    }
-
     const actor = assembleActor(
       observed,
-      { user, gitUser: identity.name, gitEmail: identity.email },
+      { user, gitUser: gitIdentity.name, gitEmail: gitIdentity.email },
       process.env
     );
     if (actor) checkpoint.actor = actor;
@@ -563,13 +581,8 @@ export async function saveCheckpoint(
   // checkpoints — the legacy `planId` field on the Checkpoint type is
   // populated by parseCheckpointFile when it reads older frontmatter, so
   // readers can still match by planId, but new writes do not emit it.
-  try {
-    const activeBrief = await getActiveBrief(projectPath);
-    if (activeBrief) {
-      checkpoint.briefId = activeBrief.id;
-    }
-  } catch {
-    // Silently ignore — brief affinity is best-effort
+  if (activeBrief) {
+    checkpoint.briefId = activeBrief.id;
   }
 
   // Determine file path
@@ -617,40 +630,81 @@ export async function saveCheckpoint(
     // Silently ignore registration failures — this is best-effort
   }
 
-  return checkpoint;
+  return { checkpoint, activeBrief };
 }
 
 /**
- * In-memory per-day corpus cache. Markdown on disk stays the source of truth:
- * every read re-fingerprints the directory (name + size + mtime of each file)
- * and only skips the read+parse work on an exact match, so external edits and
- * new files are always picked up. Nothing derived is ever written to disk.
+ * Save a checkpoint as an individual file
+ * Uses atomic write-then-rename to prevent corruption
  */
+export async function saveCheckpoint(
+  input: CheckpointInput,
+  observed?: ObservedActor
+): Promise<Checkpoint> {
+  return (await saveCheckpointWithMeta(input, observed)).checkpoint;
+}
+
+/**
+ * In-memory per-day corpus cache with per-file incremental reuse.
+ * Markdown on disk stays the source of truth: every read re-fingerprints the
+ * directory (name + size + mtime + ctime + ino of each file) and only reads
+ * and parses files whose stat fingerprint changed, so adding one checkpoint
+ * to today's directory does not re-parse every earlier file in that day.
+ */
+interface CachedFileEntry {
+  fingerprint: string;
+  checkpoint: Checkpoint | null;
+}
+
 interface DayCacheEntry {
   fingerprint: string;
+  files: Map<string, CachedFileEntry>;
   checkpoints: Checkpoint[];
 }
 
 const dayCache = new Map<string, DayCacheEntry>();
 const DAY_CACHE_MAX_ENTRIES = 4096;
+const DAY_LOAD_CONCURRENCY = 16;
+
+let dayCacheFileReads = 0;
 
 /** Test hook: drop all cached day entries. */
 export function __clearDayCacheForTests(): void {
   dayCache.clear();
+  dayCacheFileReads = 0;
 }
 
-async function fingerprintDayFiles(dateDir: string, files: string[]): Promise<string> {
-  const parts = await Promise.all(files.map(async (file) => {
+/** Test hook: observe file reads performed by the day cache. */
+export function __getDayCacheStatsForTests(): { fileReads: number } {
+  return { fileReads: dayCacheFileReads };
+}
+
+interface FileFingerprint {
+  file: string;
+  fingerprint: string;
+}
+
+async function fingerprintDayFiles(dateDir: string, files: string[]): Promise<{
+  dirFingerprint: string;
+  fileFingerprints: FileFingerprint[];
+}> {
+  const fileFingerprints = await Promise.all(files.map(async (file): Promise<FileFingerprint> => {
     try {
       const stats = await stat(join(dateDir, file));
       // ctime + inode catch edits that preserve size and restore mtime:
       // ctime can't be set by touch/utimes, and atomic rewrites change the inode
-      return `${file}:${stats.size}:${stats.mtimeMs}:${stats.ctimeMs}:${stats.ino}`;
+      return {
+        file,
+        fingerprint: `${file}:${stats.size}:${stats.mtimeMs}:${stats.ctimeMs}:${stats.ino}`
+      };
     } catch {
-      return `${file}:gone`;
+      return { file, fingerprint: `${file}:gone` };
     }
   }));
-  return parts.join('|');
+  return {
+    dirFingerprint: fileFingerprints.map(entry => entry.fingerprint).join('|'),
+    fileFingerprints
+  };
 }
 
 interface DayLoadResult {
@@ -666,6 +720,7 @@ async function loadDay(projectPath: string, date: string): Promise<DayLoadResult
     files = await readdir(dateDir);
   } catch (error: any) {
     if (error.code === 'ENOENT') {
+      dayCache.delete(dateDir);
       return { fingerprint: '', checkpoints: [] };
     }
     throw error;
@@ -673,48 +728,58 @@ async function loadDay(projectPath: string, date: string): Promise<DayLoadResult
 
   const mdFiles = files.filter(f => f.endsWith('.md')).sort();
   const jsonFiles = files.filter(f => f.endsWith('.json')).sort();
+  const allFiles = [...mdFiles, ...jsonFiles];
 
-  const fingerprint = await fingerprintDayFiles(dateDir, [...mdFiles, ...jsonFiles]);
+  const { dirFingerprint: fingerprint, fileFingerprints } = await fingerprintDayFiles(dateDir, allFiles);
   const cached = dayCache.get(dateDir);
   if (cached && cached.fingerprint === fingerprint) {
     return { fingerprint, checkpoints: copyCheckpoints(cached.checkpoints) };
   }
 
-  // Read files concurrently; a corrupt file skips itself without failing the batch
-  const mdResults = await Promise.all(mdFiles.map(async (file): Promise<Checkpoint | null> => {
-    const filePath = join(dateDir, file);
-    try {
-      const content = await readFile(filePath, 'utf-8');
-      const checkpoint = parseCheckpointFile(content);
-      checkpoint.filePath = filePath;
-      return checkpoint;
-    } catch (err: any) {
-      getLogger().warn(`skipping corrupted checkpoint: ${filePath} (${err?.message ?? 'unknown error'})`);
-      return null;
+  const previousFiles = cached?.files;
+  const nextFiles = new Map<string, CachedFileEntry>();
+
+  const parsedEntries = await Promise.all(fileFingerprints.map(async ({ file, fingerprint: fileFp }): Promise<Checkpoint | null> => {
+    const reused = previousFiles?.get(file);
+    if (reused && reused.fingerprint === fileFp) {
+      nextFiles.set(file, reused);
+      return reused.checkpoint;
     }
+
+    const filePath = join(dateDir, file);
+    dayCacheFileReads += 1;
+    let checkpoint: Checkpoint | null = null;
+    if (file.endsWith('.md')) {
+      try {
+        const content = await readFile(filePath, 'utf-8');
+        checkpoint = parseCheckpointFile(content);
+        checkpoint.filePath = filePath;
+      } catch (err: any) {
+        getLogger().warn(`skipping corrupted checkpoint: ${filePath} (${err?.message ?? 'unknown error'})`);
+      }
+    } else {
+      try {
+        const content = await readFile(filePath, 'utf-8');
+        checkpoint = parseJsonCheckpoint(content);
+        checkpoint.filePath = filePath;
+      } catch {
+        checkpoint = null;
+      }
+    }
+
+    nextFiles.set(file, { fingerprint: fileFp, checkpoint });
+    return checkpoint;
   }));
 
-  // Legacy: read old Julie JSON checkpoint files
-  const jsonResults = await Promise.all(jsonFiles.map(async (file): Promise<Checkpoint | null> => {
-    const filePath = join(dateDir, file);
-    try {
-      const content = await readFile(filePath, 'utf-8');
-      const checkpoint = parseJsonCheckpoint(content);
-      checkpoint.filePath = filePath;
-      return checkpoint;
-    } catch {
-      return null;
-    }
-  }));
-
-  const checkpoints = [...mdResults, ...jsonResults]
+  const checkpoints = parsedEntries
     .filter((c): c is Checkpoint => c !== null)
-    .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+    .sort((a, b) => compareIsoTimestamps(a.timestamp, b.timestamp));
 
-  if (dayCache.size >= DAY_CACHE_MAX_ENTRIES) {
-    dayCache.clear();
+  if (!dayCache.has(dateDir) && dayCache.size >= DAY_CACHE_MAX_ENTRIES) {
+    const oldestKey = dayCache.keys().next().value;
+    if (oldestKey !== undefined) dayCache.delete(oldestKey);
   }
-  dayCache.set(dateDir, { fingerprint, checkpoints });
+  dayCache.set(dateDir, { fingerprint, files: nextFiles, checkpoints });
 
   return { fingerprint, checkpoints: copyCheckpoints(checkpoints) };
 }
@@ -770,6 +835,13 @@ export async function getAllCheckpointsWithFingerprint(
   return getAllCheckpointsInternal(resolvedProjectPath);
 }
 
+/** Internal variant when caller has already resolved and validated projectPath. */
+export async function getAllCheckpointsWithFingerprintResolved(
+  resolvedProjectPath: string
+): Promise<{ checkpoints: Checkpoint[]; fingerprint: string }> {
+  return getAllCheckpointsInternal(resolvedProjectPath);
+}
+
 async function getAllCheckpointsInternal(
   projectPath: string,
   limit?: number
@@ -791,23 +863,79 @@ async function getAllCheckpointsInternal(
 
   const allCheckpoints: Checkpoint[] = [];
   const dayFingerprints: string[] = [];
-  for (const dir of dateDirs) {
-    const { checkpoints, fingerprint } = await loadDay(projectPath, dir);
-    allCheckpoints.push(...checkpoints);
-    dayFingerprints.push(`${dir}#${fingerprint}`);
-    // Early termination: stop scanning older directories once we have enough
-    if (limit && allCheckpoints.length >= limit) break;
+
+  if (limit) {
+    for (const dir of dateDirs) {
+      const { checkpoints, fingerprint } = await loadDay(projectPath, dir);
+      allCheckpoints.push(...checkpoints);
+      dayFingerprints.push(`${dir}#${fingerprint}`);
+      // Early termination: stop scanning older directories once we have enough
+      if (allCheckpoints.length >= limit) break;
+    }
+  } else {
+    for (let i = 0; i < dateDirs.length; i += DAY_LOAD_CONCURRENCY) {
+      const batch = dateDirs.slice(i, i + DAY_LOAD_CONCURRENCY);
+      const loaded = await Promise.all(batch.map(async dir => ({
+        dir,
+        ...await loadDay(projectPath, dir)
+      })));
+      for (const { dir, checkpoints, fingerprint } of loaded) {
+        allCheckpoints.push(...checkpoints);
+        dayFingerprints.push(`${dir}#${fingerprint}`);
+      }
+    }
   }
 
   // Sort newest first, then slice to limit
-  const sorted = [...allCheckpoints].sort((a, b) =>
-    new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
-  );
+  const sorted = allCheckpoints.sort((a, b) => compareIsoTimestamps(b.timestamp, a.timestamp));
   const fingerprint = Bun.hash(dayFingerprints.join('\n')).toString(36);
   return {
     checkpoints: limit ? sorted.slice(0, limit) : sorted,
     fingerprint
   };
+}
+
+/** Internal variant when caller has already resolved and validated projectPath. */
+export async function findLatestCheckpointTimestampForBriefResolved(
+  resolvedProjectPath: string,
+  briefId: string,
+  notBeforeDate?: string
+): Promise<string | null> {
+  const memoriesDir = getMemoriesDir(resolvedProjectPath);
+
+  let entries: string[];
+  try {
+    entries = await readdir(memoriesDir);
+  } catch (error: any) {
+    if (error.code === 'ENOENT') {
+      return null;
+    }
+    throw error;
+  }
+
+  const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+  let dateDirs = entries.filter(e => datePattern.test(e)).sort().reverse();
+  if (notBeforeDate) {
+    // Date-dir names are zero-padded YYYY-MM-DD, so lexical compare == chronological.
+    dateDirs = dateDirs.filter(dir => dir >= notBeforeDate);
+  }
+
+  for (const dir of dateDirs) {
+    const { checkpoints } = await loadDay(resolvedProjectPath, dir);
+    let latest: string | null = null;
+    for (const checkpoint of checkpoints) {
+      const affinity = checkpoint.briefId ?? checkpoint.planId;
+      if (affinity !== briefId) continue;
+      if (latest === null || compareIsoTimestamps(checkpoint.timestamp, latest) > 0) {
+        latest = checkpoint.timestamp;
+      }
+    }
+    if (latest !== null) {
+      return latest;
+    }
+  }
+
+  return null;
 }
 
 /**
@@ -830,56 +958,15 @@ export async function findLatestCheckpointTimestampForBrief(
   notBeforeDate?: string
 ): Promise<string | null> {
   const resolvedProjectPath = await resolveWorkspace(projectPath);
-  const memoriesDir = getMemoriesDir(resolvedProjectPath);
-
-  let entries: string[];
-  try {
-    entries = await readdir(memoriesDir);
-  } catch (error: any) {
-    if (error.code === 'ENOENT') {
-      return null;
-    }
-    throw error;
-  }
-
-  const datePattern = /^\d{4}-\d{2}-\d{2}$/;
-  let dateDirs = entries.filter(e => datePattern.test(e)).sort().reverse();
-  if (notBeforeDate) {
-    // Date-dir names are zero-padded YYYY-MM-DD, so lexical compare == chronological.
-    dateDirs = dateDirs.filter(dir => dir >= notBeforeDate);
-  }
-
-  for (const dir of dateDirs) {
-    const checkpoints = await getCheckpointsForDay(resolvedProjectPath, dir);
-    let latest: string | null = null;
-    for (const checkpoint of checkpoints) {
-      const affinity = checkpoint.briefId ?? checkpoint.planId;
-      if (affinity !== briefId) continue;
-      if (latest === null || new Date(checkpoint.timestamp).getTime() > new Date(latest).getTime()) {
-        latest = checkpoint.timestamp;
-      }
-    }
-    if (latest !== null) {
-      return latest;
-    }
-  }
-
-  return null;
+  return findLatestCheckpointTimestampForBriefResolved(resolvedProjectPath, briefId, notBeforeDate);
 }
 
-/**
- * Get all checkpoints across a date range (inclusive)
- *
- * @param projectPath - Path to the project directory
- * @param fromDate - ISO 8601 timestamp or YYYY-MM-DD date
- * @param toDate - ISO 8601 timestamp or YYYY-MM-DD date
- */
-export async function getCheckpointsForDateRange(
-  projectPath: string,
+/** Internal variant when caller has already resolved and validated projectPath. */
+export async function getCheckpointsForDateRangeResolved(
+  resolvedProjectPath: string,
   fromDate: string,
   toDate: string
 ): Promise<Checkpoint[]> {
-  const resolvedProjectPath = await resolveWorkspace(projectPath);
   const memoriesDir = getMemoriesDir(resolvedProjectPath);
 
   let entries: string[];
@@ -899,11 +986,30 @@ export async function getCheckpointsForDateRange(
     .filter(e => datePattern.test(e) && e >= from && e <= to)
     .sort();
 
-  const perDay = await Promise.all(relevantDirs.map(dir => getCheckpointsForDay(resolvedProjectPath, dir)));
+  const perDay: Checkpoint[][] = [];
+  for (let i = 0; i < relevantDirs.length; i += DAY_LOAD_CONCURRENCY) {
+    const batch = relevantDirs.slice(i, i + DAY_LOAD_CONCURRENCY);
+    const loaded = await Promise.all(batch.map(async dir => (await loadDay(resolvedProjectPath, dir)).checkpoints));
+    perDay.push(...loaded);
+  }
   const filtered = filterByDateRange(perDay.flat(), fromDate, toDate);
-  return filtered.sort((a, b) =>
-    new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
-  );
+  return filtered.sort((a, b) => compareIsoTimestamps(a.timestamp, b.timestamp));
+}
+
+/**
+ * Get all checkpoints across a date range (inclusive)
+ *
+ * @param projectPath - Path to the project directory
+ * @param fromDate - ISO 8601 timestamp or YYYY-MM-DD date
+ * @param toDate - ISO 8601 timestamp or YYYY-MM-DD date
+ */
+export async function getCheckpointsForDateRange(
+  projectPath: string,
+  fromDate: string,
+  toDate: string
+): Promise<Checkpoint[]> {
+  const resolvedProjectPath = await resolveWorkspace(projectPath);
+  return getCheckpointsForDateRangeResolved(resolvedProjectPath, fromDate, toDate);
 }
 
 export function filterByDateRange(checkpoints: Checkpoint[], fromDate: string, toDate: string): Checkpoint[] {
