@@ -218,7 +218,9 @@ goldfish/
 │   ├── handoff/SKILL.md
 │   ├── recall/SKILL.md
 │   ├── report-issue/SKILL.md
-│   └── standup/SKILL.md
+│   ├── review/SKILL.md
+│   ├── standup/SKILL.md
+│   └── today/SKILL.md
 ├── src/
 ├── tests/
 ├── CLAUDE.md

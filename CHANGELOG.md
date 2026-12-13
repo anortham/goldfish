@@ -6,6 +6,11 @@ All notable changes to Goldfish are documented in this file. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Use `/today` to choose daily priorities and follow-ups across projects.
+- Use `/review` to check quiet projects, unresolved commitments and changes in direction.
+
 ## [8.2.0] - 2026-12-12
 
 ### Added

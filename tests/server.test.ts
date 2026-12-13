@@ -639,7 +639,9 @@ describe('Server exports', () => {
       'handoff',
       'recall',
       'report-issue',
-      'standup'
+      'review',
+      'standup',
+      'today'
     ]);
   });
 

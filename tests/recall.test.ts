@@ -476,6 +476,28 @@ describe('Cross-workspace functionality', () => {
     expect(result.checkpoints).toHaveLength(1);
   });
 
+  it('keeps quiet projects in the portfolio when only one checkpoint is requested', async () => {
+    const quiet = await mkdtemp(join(tmpdir(), 'test-quiet-'));
+    try {
+      const { registerProject } = await import('../src/registry');
+      const timestamp = '2020-01-02T12:00:00.000Z';
+      await withFrozenTime(timestamp, () => saveCheckpoint({
+        workspace: quiet, description: 'Waiting for approval'
+      }));
+      await registerProject(quiet, registryDir);
+
+      const result = await recall({ workspace: 'all', limit: 1, _registryDir: registryDir });
+      expect(result.checkpoints).toHaveLength(1);
+      expect(result.checkpoints[0]!.timestamp).not.toBe(timestamp);
+      expect(result.workspaces).toHaveLength(3);
+      expect(result.workspaces).toContainEqual(expect.objectContaining({
+        path: quiet.replaceAll('\\', '/'), lastActivity: timestamp
+      }));
+    } finally {
+      await rm(quiet, { recursive: true, force: true });
+    }
+  });
+
   it('preserves global relevance ordering for cross-workspace search', async () => {
     // A strong lexical match in project A and a near-irrelevant checkpoint in
     // project B. Cross-workspace search should rank the strong match first

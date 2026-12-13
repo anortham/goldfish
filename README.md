@@ -32,7 +32,7 @@ bun install
 
 ### Claude Code
 
-Claude Code is the fullest adapter today. You get MCP tools, slash-command skills (`/checkpoint`, `/recall`, `/brief`, `/brief-status`, `/handoff`, `/report-issue`, `/standup`), and a session-start hook that loads Goldfish's memory guidance into each new session.
+Claude Code is the fullest adapter today. You get MCP tools, slash-command skills (`/checkpoint`, `/recall`, `/brief`, `/brief-status`, `/handoff`, `/report-issue`, `/review`, `/standup`, `/today`), and a session-start hook that loads Goldfish's memory guidance into each new session.
 
 Install from the marketplace:
 
@@ -70,7 +70,7 @@ Once the plugin is loaded, Goldfish works through manual invocation and agent-dr
 
 ### Cursor
 
-Cursor runs Goldfish as a native Cursor Plugin. The bundle includes the MCP server, the skills listed below, and a native hook (`sessionStart`). Cursor discovers the repo-local `.agents/skills/` mirror too, so the skills can be invoked with `/brief`, `/brief-status`, `/checkpoint`, `/handoff`, `/recall`, `/report-issue`, and `/standup` when the client is using repo-local skill discovery.
+Cursor runs Goldfish as a native Cursor Plugin. The bundle includes the MCP server, the skills listed below, and a native hook (`sessionStart`). Cursor discovers the repo-local `.agents/skills/` mirror too, so the skills can be invoked with `/brief`, `/brief-status`, `/checkpoint`, `/handoff`, `/recall`, `/report-issue`, `/review`, `/standup`, and `/today` when the client is using repo-local skill discovery.
 
 To test the local plugin, place the repository at `~/.cursor/plugins/local/goldfish` with a symlink on macOS/Linux, a junction on Windows, or a full copy on either platform.
 
@@ -200,7 +200,7 @@ Or add it using the Antigravity CLI:
 agy mcp add goldfish bun run /absolute/path/to/goldfish/src/server.ts
 ```
 
-Antigravity walks up from your current working directory to the repository root and discovers `.agents/skills/*/SKILL.md` when working inside this repository. To use the skills listed below (`/brief`, `/brief-status`, `/checkpoint`, `/handoff`, `/recall`, `/report-issue`, `/standup`) across all your projects, register them in `~/.gemini/config/skills.json`:
+Antigravity walks up from your current working directory to the repository root and discovers `.agents/skills/*/SKILL.md` when working inside this repository. To use the skills listed below (`/brief`, `/brief-status`, `/checkpoint`, `/handoff`, `/recall`, `/report-issue`, `/review`, `/standup`, `/today`) across all your projects, register them in `~/.gemini/config/skills.json`:
 
 ```json
 {
@@ -397,7 +397,7 @@ Timeout bugs and session drift keep burning time across sessions.
 
 ## Skills
 
-Goldfish ships 7 skills, listed below. Claude Code, Codex, and Cursor plugin installs expose them directly; OpenCode and Antigravity (and Codex or Cursor without the plugin) discover the same skill content from `.agents/skills/`.
+Goldfish ships 9 skills, listed below. Claude Code, Codex, and Cursor plugin installs expose them directly; OpenCode and Antigravity (and Codex or Cursor without the plugin) discover the same skill content from `.agents/skills/`.
 
 | Skill | What It Does |
 |-------|-------------|
@@ -407,7 +407,9 @@ Goldfish ships 7 skills, listed below. Claude Code, Codex, and Cursor plugin ins
 | `/handoff` | Produce a structured session-resumption summary for a returning or different agent |
 | `/recall` | Restore context from recent checkpoints and the active brief |
 | `/report-issue` | File a GitHub issue against Goldfish with versions and recent server errors, after you approve the text |
+| `/review` | Find quiet projects, open commitments and work that diverges from the brief |
 | `/standup` | Generate a cross-project standup report |
+| `/today` | Pick up to three priorities and identify follow-ups across projects |
 
 `skills/` is the canonical source. `.agents/skills/` is a checked-in mirror for clients that scan repo-local skills.
 
@@ -501,6 +503,14 @@ The registry tracks which projects have `.memories/` directories. It is populate
 
 Standup reports are built from briefs and checkpoints, not `docs/plans/`.
 
+Start the day with `/today`. It suggests up to three actions and separates work that depends on someone else.
+Use `/review` each week to check for missed promises and changes in direction. Ask for another inactivity threshold if needed.
+
+Both skills check projects with saved checkpoints across the registry, even outside the last week.
+They also check the current project and any project paths you supply.
+Give an absolute path for a project with only a brief. A brief alone does not register a project.
+These reports use saved evidence. They cannot confirm that an old request is still open.
+
 The `/standup` skill aggregates work across all registered projects:
 
 ```
@@ -588,7 +598,9 @@ goldfish/
     handoff/SKILL.md      # Canonical handoff skill
     recall/SKILL.md       # Canonical recall skill
     report-issue/SKILL.md # Canonical report-issue skill
+    review/SKILL.md       # Portfolio review
     standup/SKILL.md      # Canonical standup skill
+    today/SKILL.md        # Daily priorities
   src/
     server.ts             # MCP server entry point
     tools.ts              # Tool definitions (checkpoint, recall, brief)
