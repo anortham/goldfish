@@ -10,7 +10,7 @@
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐠</text></svg>">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Goldfish — memory for AI coding agents">
-  <meta property="og:description" content="Your agent forgets. Your repo doesn't. Goldfish keeps a markdown record of decisions and progress in your repo, so every new session starts where the last one stopped.">
+  <meta property="og:description" content="Your agent forgets. Your repo doesn't. Goldfish keeps a markdown record of decisions and progress in your repo, so you can resume work in a new session.">
   <meta property="og:url" content="https://anortham.github.io/goldfish/">
   <meta name="twitter:card" content="summary">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -43,8 +43,8 @@
         Goldfish gives AI coding agents a memory that lives in your project.
         <strong>Checkpoints</strong> record what changed and why.
         <strong>Briefs</strong> hold the direction.
-        <strong>Recall</strong> brings both back when a new session starts.
-        Everything is plain markdown, committed with your code.
+        <strong>Recall</strong> brings both back when you ask.
+        Commit the markdown files with your code.
       </p>
       <div class="hero-actions">
         <a class="btn btn-primary" href="#install">Install Goldfish</a>
@@ -52,7 +52,7 @@
         <a class="btn btn-secondary" href="https://github.com/anortham/goldfish">View on GitHub</a>
       </div>
       <p class="clients">
-        Plugins for Claude Code, Codex, and Cursor. Works with OpenCode, Antigravity, VS Code, and any MCP client.
+        Plugins for Claude Code, Codex, and Cursor. Works with OpenCode, Antigravity, VS Code, and other local MCP clients.
       </p>
     </div>
 
@@ -143,7 +143,7 @@ Fixed JWT timeout with refresh-token rotation</pre>
             <p class="tool-name">checkpoint</p>
             <h3>Save what happened and why</h3>
             <p>
-              At each milestone the agent writes a short structured note: what changed, why, how, and what it unblocks.
+              For a decision, surprising failure, or unfinished work, the agent writes a short structured note: what changed, why, how, and what it unblocks.
               Goldfish adds the time, branch, commit, and changed files for you.
             </p>
           </div>
@@ -168,7 +168,7 @@ symbols: [RefreshTokenStore, validateToken]
             <h3>Keep the direction steady</h3>
             <p>
               A brief is a short document with the goal, the constraints, and what success looks like.
-              It sits at the top of every recall, so each session starts pointed the same way.
+              Project recall shows the active brief or a notice when it has gone stale.
             </p>
           </div>
 <pre class="code-block">---
@@ -195,13 +195,13 @@ Redesign auth around durable refresh-token sessions.
             </p>
           </div>
 <pre class="code-block"><span class="c"># the last 5 checkpoints and the active brief</span>
-recall({ workspace: "/path/to/project" })
+recall({ workspace: "/absolute/path/to/project" })
 
 <span class="c"># keyword search, ranked by relevance</span>
-recall({ workspace, search: "auth timeout" })
+recall({ workspace: "/absolute/path/to/project", search: "auth timeout" })
 
 <span class="c"># why did this file change?</span>
-recall({ workspace, file: "jwt.ts" })
+recall({ workspace: "/absolute/path/to/project", file: "jwt.ts" })
 
 <span class="c"># every project, for a standup</span>
 recall({ workspace: "all", days: 1 })</pre>
@@ -242,7 +242,7 @@ recall({ workspace: "all", days: 1 })</pre>
         </div>
         <div>
           <dt>Quiet by design</dt>
-          <dd>One static note loads when a session starts. No hooks fire during your work, and nothing phones home.</dd>
+          <dd>Plugin hooks provide static session guidance. Goldfish keeps usage counts locally. Run <code>bun run usage</code> in the Goldfish checkout to see the last seven UTC days.</dd>
         </div>
       </dl>
     </section>
@@ -282,21 +282,20 @@ Expired sessions logged users out mid-task.
           </p>
         </div>
         <div class="practice">
-          <h3>Checkpoint at milestones, not every step</h3>
+          <h3>When to save a checkpoint</h3>
           <div>
-            <p>One checkpoint per meaningful unit of progress. Good moments:</p>
+            <p>Routine edits and commits need no checkpoint. Save one when:</p>
             <ul class="triggers">
-              <li>A feature, fix, or refactor step is done</li>
-              <li>You made a key decision or found something surprising</li>
-              <li>You are about to stop for the day</li>
-              <li>The context window is about to compact</li>
+              <li>You make a consequential decision. Include the alternative you rejected.</li>
+              <li>A failure surprises you. Capture the evidence.</li>
+              <li>You stop or compact with unfinished work. Put the first action in <code>next</code>.</li>
             </ul>
           </div>
         </div>
         <div class="practice">
           <h3>Checkpoint before you commit</h3>
           <p>
-            Save the checkpoint first, then commit. The checkpoint file goes into the same commit as the code it describes,
+            When a checkpoint is warranted, save it before committing. The checkpoint file goes into the same commit as the code it describes,
             so the two never drift apart.
           </p>
         </div>
@@ -304,7 +303,7 @@ Expired sessions logged users out mid-task.
           <h3>Always commit <code>.memories/</code></h3>
           <p>
             The folder is a project record, like docs or tests. Never add it to <code>.gitignore</code>.
-            Each checkpoint is its own file, so teammates and parallel agents do not get merge conflicts.
+            Review the files for sensitive details before committing.
           </p>
         </div>
         <div class="practice">
@@ -339,9 +338,9 @@ Expired sessions logged users out mid-task.
     </section>
 
     <section id="skills" class="section">
-      <h2>Seven skills for the common jobs</h2>
+      <h2>9 skills for everyday work</h2>
       <p class="intro">
-        The plugins add slash commands that wrap the three tools in good habits. Clients that read <code>.agents/skills/</code> get them too.
+        These are short names. In Claude Code, try <code>/goldfish:recall</code>. In Codex, type <code>$</code> and select the Goldfish skill. For manual installs, add skills separately.
       </p>
       <div class="table-wrap">
         <table>
@@ -363,7 +362,7 @@ Expired sessions logged users out mid-task.
 
     <section id="install" class="section">
       <h2>Install</h2>
-      <p class="prereq">Goldfish runs on <a href="https://bun.com" target="_blank" rel="noopener">Bun</a> 1.0 or later. Install Bun first. Claude Code, Codex, and Cursor do not install it for you.</p>
+      <p class="prereq">Install a current version of <a href="https://bun.com/docs/installation" target="_blank" rel="noopener">Bun</a> first. Claude Code, Codex, and Cursor do not install it for you.</p>
       <div class="bun-install">
         <div>
           <p class="os">macOS and Linux</p>
@@ -374,7 +373,7 @@ Expired sessions logged users out mid-task.
           <div class="code-wrap"><pre class="code-block">powershell -c "irm bun.sh/install.ps1|iex"</pre><button class="copy-btn" type="button">Copy</button></div>
         </div>
       </div>
-      <p class="prereq-after">Open a new terminal, then check with <code>bun --version</code>.</p>
+      <p class="prereq-after">Check <code>bun --version</code> in a new terminal on the machine running your agent. Choose one setup below to avoid duplicate tools. You’ll need Git for repository installs.</p>
 
       <div class="tabs" role="tablist" aria-label="Clients">
         <button role="tab" id="t-claude" aria-controls="p-claude" aria-selected="true">Claude Code</button>
@@ -387,80 +386,97 @@ Expired sessions logged users out mid-task.
       </div>
 
       <div class="tab-panel" id="p-claude" role="tabpanel" aria-labelledby="t-claude">
-        <p>Install the plugin from inside Claude Code. You get the tools, the nine skills, and a start-of-session note that reminds the agent how to use them.</p>
-        <div class="code-wrap"><pre class="code-block">/plugin marketplace add anortham/goldfish
-/plugin install goldfish@goldfish</pre><button class="copy-btn" type="button">Copy</button></div>
-        <p>Start a new session after the install. Run <code>/hooks</code> to see the Goldfish session-start entry.</p>
+        <p>Run these commands in a terminal. The marketplace installs the server, skills and session hook without a separate clone.</p>
+        <div class="code-wrap"><pre class="code-block">claude plugin marketplace add anortham/goldfish
+claude plugin install goldfish@goldfish</pre><button class="copy-btn" type="button">Copy</button></div>
+        <p>Open your project in a new Claude Code session. Check <code>/mcp</code> and <code>/hooks</code>, then try <code>/goldfish:recall</code>.</p>
       </div>
 
       <div class="tab-panel" id="p-codex" role="tabpanel" aria-labelledby="t-codex" hidden>
-        <p>One plugin install covers the Codex CLI and the Codex desktop app.</p>
+        <p>Install from a terminal. Restart the desktop app if it shares the same Codex home.</p>
         <div class="code-wrap"><pre class="code-block">codex plugin marketplace add anortham/goldfish
 codex plugin add goldfish@goldfish</pre><button class="copy-btn" type="button">Copy</button></div>
-        <p>Codex does not run plugin hooks until you trust them. Run <code>codex</code>, open <code>/hooks</code>, trust the Goldfish SessionStart hook, then start a new thread.</p>
-        <p>To update later, refresh the marketplace first, then remove and add the plugin:</p>
-        <div class="code-wrap"><pre class="code-block">codex plugin marketplace upgrade
+        <p>Run <code>codex</code>, open <code>/hooks</code>, and review and trust Goldfish’s SessionStart hook. Start a new thread and check <code>/mcp</code>. Tools and skills can work even if the hook is still disabled.</p>
+        <p>To update, refresh the marketplace before reinstalling. Review any changed hook.</p>
+        <div class="code-wrap"><pre class="code-block">codex plugin marketplace upgrade goldfish
 codex plugin remove goldfish@goldfish
 codex plugin add goldfish@goldfish</pre><button class="copy-btn" type="button">Copy</button></div>
       </div>
 
       <div class="tab-panel" id="p-cursor" role="tabpanel" aria-labelledby="t-cursor" hidden>
-        <p>Cursor loads Goldfish as a local plugin. Clone the repo, install dependencies, and link it into Cursor's plugin folder.</p>
-        <div class="code-wrap"><pre class="code-block">git clone https://github.com/anortham/goldfish.git
-cd goldfish &amp;&amp; bun install
-mkdir -p ~/.cursor/plugins/local
-ln -s "$PWD" ~/.cursor/plugins/local/goldfish</pre><button class="copy-btn" type="button">Copy</button></div>
-        <p>Reload the window, then check that Goldfish shows under <strong>Customize</strong>. On Windows, use a junction or a copy instead of the symlink. The <a href="https://github.com/anortham/goldfish#cursor">README</a> has the PowerShell commands and the per-project config.</p>
+        <p>Clone directly into Cursor’s local plugin folder. External symlinks can be skipped. Use a macOS or Linux terminal, or Windows PowerShell.</p>
+        <div class="code-wrap"><pre class="code-block">git clone https://github.com/anortham/goldfish.git "$HOME/.cursor/plugins/local/goldfish"
+cd "$HOME/.cursor/plugins/local/goldfish"
+bun install --frozen-lockfile</pre><button class="copy-btn" type="button">Copy</button></div>
+        <p>Run <strong>Developer: Reload Window</strong>, then check <strong>Customize</strong> for Goldfish. If your organization restricts local plugins, see the <a href="https://github.com/anortham/goldfish#cursor">project MCP setup</a>.</p>
       </div>
 
       <div class="tab-panel" id="p-opencode" role="tabpanel" aria-labelledby="t-opencode" hidden>
-        <p>Clone the repo and run <code>bun install</code>. Then add the server to <code>opencode.json</code>. OpenCode finds the skills in <code>.agents/skills/</code> on its own.</p>
-        <div class="code-wrap"><pre class="code-block">{
-  "$schema": "https://opencode.ai/config.json",
-  "mcp": {
-    "goldfish": {
-      "type": "local",
-      "command": ["bun", "run", "/absolute/path/to/goldfish/src/server.ts"],
-      "enabled": true
-    }
-  }
-}</pre><button class="copy-btn" type="button">Copy</button></div>
+        <p>Clone once outside your project. Use the absolute path of the resulting <code>goldfish</code> folder in place of <code>/absolute/path/to/goldfish</code> below.</p>
+        <div class="code-wrap"><pre class="code-block">git clone https://github.com/anortham/goldfish.git
+cd goldfish
+bun install --frozen-lockfile</pre><button class="copy-btn" type="button">Copy</button></div>
+        <p>Return to your project root. Run the following commands and look for <code>goldfish connected</code>. If the list is empty, check again after startup.</p>
+        <div class="code-wrap"><pre class="code-block">opencode mcp add goldfish -- bun run /absolute/path/to/goldfish/src/server.ts
+opencode mcp list</pre><button class="copy-btn" type="button">Copy</button></div>
+        <p>For skills, copy selected folders from the clone’s <code>skills/</code> into your project’s <code>.agents/skills/</code> or your user’s <code>~/.agents/skills/</code>.</p>
       </div>
 
       <div class="tab-panel" id="p-agy" role="tabpanel" aria-labelledby="t-agy" hidden>
-        <p>Clone the repo and run <code>bun install</code>. Then register the server with the Antigravity CLI:</p>
-        <div class="code-wrap"><pre class="code-block">agy mcp add goldfish bun run /absolute/path/to/goldfish/src/server.ts</pre><button class="copy-btn" type="button">Copy</button></div>
-        <p>To use the nine skills in every project, add the skills folder to <code>~/.gemini/config/skills.json</code>:</p>
-        <div class="code-wrap"><pre class="code-block">{ "entries": [ { "path": "/absolute/path/to/goldfish/skills" } ] }</pre><button class="copy-btn" type="button">Copy</button></div>
+        <p>Clone once outside your project. Use the absolute path of the resulting <code>goldfish</code> folder in place of <code>/absolute/path/to/goldfish</code> below.</p>
+        <div class="code-wrap"><pre class="code-block">git clone https://github.com/anortham/goldfish.git
+cd goldfish
+bun install --frozen-lockfile</pre><button class="copy-btn" type="button">Copy</button></div>
+        <p>Register the server and check its status.</p>
+        <div class="code-wrap"><pre class="code-block">agy mcp add goldfish bun run /absolute/path/to/goldfish/src/server.ts
+agy mcp list</pre><button class="copy-btn" type="button">Copy</button></div>
+        <p>For skills, copy selected folders from the clone’s <code>skills/</code> into your project’s <code>.agents/skills/</code> or <code>~/.gemini/config/skills/</code> for all projects. Run <code>/skills reload</code> or start a new conversation.</p>
       </div>
 
       <div class="tab-panel" id="p-vscode" role="tabpanel" aria-labelledby="t-vscode" hidden>
-        <p>Clone the repo and run <code>bun install</code>. Then add the server to <code>.vscode/mcp.json</code> in your project:</p>
+        <p>Clone once outside your project. Use the absolute path of the resulting <code>goldfish</code> folder in place of <code>/absolute/path/to/goldfish</code> below.</p>
+        <div class="code-wrap"><pre class="code-block">git clone https://github.com/anortham/goldfish.git
+cd goldfish
+bun install --frozen-lockfile</pre><button class="copy-btn" type="button">Copy</button></div>
+        <p>Merge this into <code>.vscode/mcp.json</code> in your project. Leave <code>${workspaceFolder}</code> as written.</p>
         <div class="code-wrap"><pre class="code-block">{
   "servers": {
     "Goldfish": {
       "type": "stdio",
       "command": "bun",
       "args": ["run", "/absolute/path/to/goldfish/src/server.ts"],
-      "env": { "GOLDFISH_WORKSPACE": "${workspaceFolder}" }
+      "env": {
+        "GOLDFISH_WORKSPACE": "${workspaceFolder}"
+      }
     }
   }
 }</pre><button class="copy-btn" type="button">Copy</button></div>
-        <p>For good Copilot habits, copy <a href="https://github.com/anortham/goldfish/blob/main/docs/goldfish-checkpoint.instructions-vs-code.md">the ready-made instructions file</a> into <code>.github/instructions/</code>.</p>
+        <p>Run <strong>MCP: List Servers</strong>, select Goldfish, review the command and start it. Optionally save <a href="https://github.com/anortham/goldfish/blob/main/docs/goldfish-checkpoint.instructions-vs-code.md">the Copilot instructions</a> as <code>.github/instructions/goldfish.instructions.md</code>. See the <a href="https://github.com/anortham/goldfish#vs-code-with-github-copilot">plugin alternative</a> for skills.</p>
       </div>
 
       <div class="tab-panel" id="p-other" role="tabpanel" aria-labelledby="t-other" hidden>
-        <p>Goldfish is a standard stdio MCP server. Any client that can start a local server can use it:</p>
+        <p>Clone once outside your project. Use the absolute path of the resulting <code>goldfish</code> folder in place of <code>/absolute/path/to/goldfish</code> below.</p>
+        <div class="code-wrap"><pre class="code-block">git clone https://github.com/anortham/goldfish.git
+cd goldfish
+bun install --frozen-lockfile</pre><button class="copy-btn" type="button">Copy</button></div>
+        <p>Configure your client to launch a local stdio MCP server with command <code>bun</code> and two arguments, <code>run</code> and the absolute server path.</p>
         <div class="code-wrap"><pre class="code-block">bun run /absolute/path/to/goldfish/src/server.ts</pre><button class="copy-btn" type="button">Copy</button></div>
-        <p>If the server is registered for your user rather than one project, the agent must pass the project's absolute path as <code>workspace</code> on each call.</p>
-        <p>Harnesses that read only an instruction file, such as Zed, Windsurf, Cline, or Kiro, can use <a href="https://github.com/anortham/goldfish/blob/main/docs/agent-instructions/goldfish-usage.md">the Goldfish usage rules</a>. The tools still need the MCP server.</p>
+        <p>If your client hides server guidance, copy <a href="https://github.com/anortham/goldfish/blob/main/docs/agent-instructions/goldfish-usage.md">the usage rules</a> into your project instructions. The three tools still require the server.</p>
+      </div>
+
+      <div class="tab-panel">
+        <h3>Verify your installation</h3>
+        <p>Open your project in a new session. Ask the agent to use Goldfish to recall the latest checkpoint. For user-wide installs, pass the absolute project or worktree path on every current-project call. Replace the example with the path on the server’s machine.</p>
+        <div class="code-wrap"><pre class="code-block">recall({ workspace: "/absolute/path/to/project", limit: 1 })</pre><button class="copy-btn" type="button">Copy</button></div>
+        <p><strong>No checkpoints found</strong> with the right workspace means the server is ready. The session hook only supplies guidance. It never reads or writes memories.</p>
+        <p>See the <a href="https://github.com/anortham/goldfish#client-setup">full setup and update guide</a> or <a href="https://github.com/anortham/goldfish#troubleshooting">troubleshooting</a>.</p>
       </div>
     </section>
 
   </main>
 
   <footer>
-    <p>Goldfish is open source under the MIT license. Fifth time's the charm.</p>
+    <p>Goldfish is open source under the MIT license.</p>
     <p><a href="https://github.com/anortham/goldfish">Source</a> · <a href="https://github.com/anortham/goldfish/blob/main/CHANGELOG.md">Changelog</a> · <a href="https://github.com/anortham/goldfish/issues">Issues</a></p>
   </footer>
 

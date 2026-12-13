@@ -691,7 +691,9 @@ describe('Server exports', () => {
     const vscodeInstructions = await Bun.file(new URL('../docs/goldfish-checkpoint.instructions-vs-code.md', import.meta.url)).text();
 
     expect(readme).toContain('With a user-level VS Code registration, pass `workspace`');
-    expect(readme).toContain('agent plugins preview can also load Claude-format plugins');
+    expect(readme).toContain('Claude-format plugins');
+    expect(readme).toContain('Agent Customizations');
+    expect(vscodeInstructions).not.toContain('mcp_julie_');
     expect(vscodeInstructions).toContain('User-level calls must pass the conversation\'s host-native absolute project root');
   });
 

@@ -23,6 +23,40 @@ function currentProjectExamples(content: string): string[] {
   return calls.filter(call => !call.includes('workspace: "all"'));
 }
 
+describe('installation guides', () => {
+  it('registers the local Goldfish server in the OpenCode server map', async () => {
+    const config = JSON.parse(await readFile(join(repoRoot, 'opencode.json'), 'utf8'));
+    expect(config.mcp.servers?.goldfish).toEqual({
+      type: 'local',
+      command: ['bun', 'run', 'src/server.ts']
+    });
+  });
+
+  it('lists the shipped skills on GitHub Pages', async () => {
+    const site = await readFile(join(repoRoot, 'docs/site/index.html'), 'utf8');
+    const skills = await listSkillDirs(join(repoRoot, 'skills'));
+    const listed = Array.from(site.matchAll(/<tr><td><code>\/([^<]+)<\/code>/g), match => match[1]!);
+    expect(listed.sort()).toEqual(skills);
+    expect(site).toContain(`${skills.length} skills`);
+  });
+
+  it('keeps install commands and the first recall consistent across both guides', async () => {
+    for (const path of ['README.md', 'docs/site/index.html']) {
+      const guide = await readFile(join(repoRoot, path), 'utf8');
+      for (const command of [
+        'claude plugin install goldfish@goldfish',
+        'codex plugin add goldfish@goldfish',
+        'git clone https://github.com/anortham/goldfish.git "$HOME/.cursor/plugins/local/goldfish"',
+        'agy mcp add goldfish bun run',
+        'opencode mcp add goldfish -- bun run /absolute/path/to/goldfish/src/server.ts',
+        'opencode mcp list',
+        '.github/instructions/goldfish.instructions.md',
+        'recall({ workspace: "/absolute/path/to/project", limit: 1 })'
+      ]) expect(guide.includes(command), `${path} missing ${command}`).toBe(true);
+    }
+  });
+});
+
 describe('version/tag agreement', () => {
   it('accepts a matching release tag', () => {
     expect(checkVersionAgainstTags(['v7.4.3'], '7.4.3').ok).toBe(true);
@@ -216,6 +250,7 @@ describe('mirrored agent assets stay fresh', () => {
       'src/instructions.ts',
       'src/hook-context.ts',
       'README.md',
+      'docs/site/index.html',
       'docs/goldfish-checkpoint.instructions-vs-code.md',
       'docs/agent-instructions/goldfish-usage.md',
       ...canonical.map(dir => join('skills', dir, 'SKILL.md'))

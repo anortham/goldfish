@@ -20,83 +20,60 @@ Goldfish is git for intent: a source-controlled, harness-agnostic ledger of deci
 
 ## Client Setup
 
-**Prerequisites:** [Bun](https://bun.sh) runtime (v1.0+)
+Install [Bun](https://bun.com/docs/installation) on the machine that runs your agent. Open a new terminal and check `bun --version`. Use a current release. Git is needed to clone the repository.
 
-Start by cloning the repository and installing dependencies:
+| Your harness | Start here | What you get |
+|---|---|---|
+| [Claude Code](#claude-code) or [Codex](#codex-cli--desktop) | Marketplace, no separate clone | Tools, skills, session guidance |
+| [Cursor](#cursor) | Clone into the local plugin folder | Tools, skills, native hook |
+| [OpenCode](#opencode) or [Antigravity](#antigravity) | [Local checkout](#local-checkout) and MCP registration | Tools, optional skills |
+| [VS Code with GitHub Copilot](#vs-code-with-github-copilot) | Project MCP config or plugin | Tools with optional instructions, or plugin components |
+| [Other MCP clients](#any-mcp-client) | Local stdio command | Tools |
 
-```bash
-git clone https://github.com/anortham/goldfish.git
-cd goldfish
-bun install
+Choose one registration per harness. Adding the same server manually alongside a plugin can duplicate the tools.
+
+### Verify the installation
+
+Open **your project** in a fresh session. Ask the agent to use Goldfish to recall the last checkpoint for the current project. The equivalent tool call is:
+
+```js
+recall({ workspace: "/absolute/path/to/project", limit: 1 })
 ```
+
+Use the absolute project or worktree path as seen by the server. For example, use `/home/me/app` in Linux or `"C:\\work\\app"` in Windows JSON. **No checkpoints found** with the right workspace is a successful first run. The session hook provides guidance. It never runs recall or saves a checkpoint.
+
+For user-wide installs, pass `workspace` on every current-project call. If the server reports an unbound workspace, retry with the absolute path. Keep the Goldfish installation directory separate from the project whose `.memories/` you want to use.
 
 ### Claude Code
 
-Claude Code is the fullest adapter today. You get MCP tools, slash-command skills (`/checkpoint`, `/recall`, `/brief`, `/brief-status`, `/handoff`, `/report-issue`, `/review`, `/standup`, `/today`), and a session-start hook that loads Goldfish's memory guidance into each new session.
+Run in a terminal:
 
-Install from the marketplace:
-
-```bash
-# Add the Goldfish repository as a plugin marketplace
-/plugin marketplace add anortham/goldfish
-
-# Install the plugin for your user
-/plugin install goldfish@goldfish
-
-# Or scope it to the current project
-/plugin install goldfish@goldfish --scope project
+```sh
+claude plugin marketplace add anortham/goldfish
+claude plugin install goldfish@goldfish
 ```
 
-Install from a local clone:
+For a shared project install, run the second command with `--scope project` from the project root. Inside Claude Code, the equivalent commands are `/plugin marketplace add anortham/goldfish` and `/plugin install goldfish@goldfish`, entered separately.
 
-```bash
-claude plugin install /path/to/goldfish
-```
+Start a new session. Check `/mcp` for Goldfish, `/hooks` for SessionStart, and try `/goldfish:recall`. The hook prints static guidance at startup, after `/clear`, and after compaction.
 
-For development, load the plugin from the local directory each time:
-
-```bash
-claude --plugin-dir /path/to/goldfish
-```
-
-**The session-start hook.** The plugin registers a SessionStart hook that injects Goldfish's usage guidance (checkpoint triggers, tool reference, brief lifecycle) at the start of each session — this is what keeps agents checkpointing even when tool descriptions are deferred. It fires once at session start (and again after `/clear` or a context compaction), prints static text, makes no tool calls, and writes no state. It needs no setup: sessions started after the plugin is installed (or updated to 7.5+) pick it up automatically. You can inspect it anytime with `/hooks`.
-
-Once the plugin is loaded, Goldfish works through manual invocation and agent-driven calls:
-
-1. **Session starts** -- run `/recall` (or let the agent call `recall({ workspace: "/absolute/path/to/project" })`) to restore recent checkpoints and the active brief
-2. **You work** -- checkpoint with `/checkpoint` at meaningful milestones
-3. **Direction persists** -- save a brief with `/brief` when goals, constraints, or success criteria should survive the session
-4. **Next session** -- recall replays the same context
+To update, run `claude plugin marketplace update goldfish` followed by `claude plugin update goldfish@goldfish`, then restart. To try a [local checkout](#local-checkout) for one session, run `claude --plugin-dir /absolute/path/to/goldfish` from your project.
 
 ### Cursor
 
-Cursor runs Goldfish as a native Cursor Plugin. The bundle includes the MCP server, the skills listed below, and a native hook (`sessionStart`). Cursor discovers the repo-local `.agents/skills/` mirror too, so the skills can be invoked with `/brief`, `/brief-status`, `/checkpoint`, `/handoff`, `/recall`, `/report-issue`, `/review`, `/standup`, and `/today` when the client is using repo-local skill discovery.
+Clone directly into the [local plugin folder](https://cursor.com/docs/plugins). Cursor can skip links that point outside that folder. These commands work in macOS and Linux shells and Windows PowerShell:
 
-To test the local plugin, place the repository at `~/.cursor/plugins/local/goldfish` with a symlink on macOS/Linux, a junction on Windows, or a full copy on either platform.
-
-On macOS/Linux, create a symlink from the absolute Goldfish checkout:
-
-```bash
-mkdir -p ~/.cursor/plugins/local
-ln -s /absolute/path/to/goldfish ~/.cursor/plugins/local/goldfish
+```sh
+git clone https://github.com/anortham/goldfish.git "$HOME/.cursor/plugins/local/goldfish"
+cd "$HOME/.cursor/plugins/local/goldfish"
+bun install --frozen-lockfile
 ```
 
-On Windows PowerShell, create a junction:
-
-```powershell
-$cursorLocal = Join-Path $env:USERPROFILE ".cursor\plugins\local"
-$pluginPath = Join-Path $cursorLocal "goldfish"
-New-Item -ItemType Directory -Force -Path $cursorLocal | Out-Null
-New-Item -ItemType Junction -Path $pluginPath -Target "C:\path\to\goldfish"
-# Or copy instead of creating the junction:
-# Copy-Item -Recurse -Force "C:\path\to\goldfish" $pluginPath
-```
-
-Restart Cursor or run **Developer: Reload Window**, then open **Customize** and verify that Goldfish appears as an installed plugin. The native assets are `.cursor-plugin/plugin.json`, `mcp.json`, `skills/`, and `hooks/cursor-hooks.json`.
+Run **Developer: Reload Window** and check **Customize** for Goldfish, its MCP server, skills and native hook (`sessionStart`). If local plugins are disabled by policy, check with your administrator. To update an existing checkout, follow [local checkout updates](#local-checkout).
 
 For a user-level Cursor registration, pass `workspace` as the conversation's host-native absolute project root on every checkpoint, brief, and current-project recall call. Omission and `"current"` work only when a fixed absolute `GOLDFISH_WORKSPACE` or supported legacy Roots binds the server. Cwd, registry, and parent-walk candidates are suggestions only. If Goldfish reports an unbound workspace, retry with `{"workspace":"<absolute-project-root>"}`.
 
-For a fixed project-level binding, use the project `.cursor/mcp.json` configuration:
+For a tools-only alternative with a fixed project-level binding, use the project `.cursor/mcp.json` configuration:
 
 ```json
 {
@@ -111,7 +88,7 @@ For a fixed project-level binding, use the project `.cursor/mcp.json` configurat
 }
 ```
 
-Add that to the project `.cursor/mcp.json` (or user config scoped to the project) before using mutating tools. Keep the absolute path to `src/server.ts`; `${workspaceFolder}` binds the server to the open project.
+Merge the entry into any existing `mcpServers` object. Use the [local checkout](#local-checkout) for the server path. `${workspaceFolder}` resolves to the open project.
 
 ### Codex CLI / Desktop
 
@@ -122,23 +99,21 @@ codex plugin marketplace add anortham/goldfish
 codex plugin add goldfish@goldfish
 ```
 
-This same install covers the Codex desktop app: restart it after installing and it picks up the plugin.
+Check `codex plugin list`. Restart the desktop app if it shares the same Codex home. In a new thread, check `/mcp` for Goldfish.
 
 **Updating.** `codex plugin remove` deletes the installed copy but keeps the marketplace snapshot, so a plain remove-and-add reinstalls the same version. Refresh the snapshot first:
 
 ```bash
-codex plugin marketplace upgrade
+codex plugin marketplace upgrade goldfish
 codex plugin remove goldfish@goldfish
 codex plugin add goldfish@goldfish
 ```
 
-**One-time hook trust review.** Installing or enabling a plugin does not automatically trust its hooks — Codex skips them until you approve. Run `codex`, open `/hooks`, review and trust Goldfish's SessionStart hook, then start a new thread. Until you do, tools and skills work but the session-start guidance stays silent.
+**Hook trust.** Installing or enabling a plugin does not automatically trust its hooks — Codex skips them until you approve. Run `codex`, open `/hooks`, review and trust Goldfish's SessionStart hook, then start a new thread. Review again if the hook changes. Until you do, tools and skills work but the session-start guidance stays silent.
 
 The hook is deliberately minimal: it fires once at session start (and after `/clear` or a compact), prints static guidance, makes no tool calls, and writes no state.
 
-**Manual alternative: `.codex/config.toml`.** If you would rather not install the plugin, register the server yourself. Codex shares MCP configuration between the CLI and the IDE extension through `~/.codex/config.toml`, and it discovers repo-local skills from `.agents/skills`.
-
-Codex Desktop does not send MCP roots. With a user-level registration, pass `workspace` as the conversation's host-native absolute project root on every checkpoint, brief, and current-project recall call. For a project-level registration, set a fixed absolute `GOLDFISH_WORKSPACE` in that project's `.codex/config.toml`.
+**Manual alternative** for MCP tools only. Use a [local checkout](#local-checkout). For a user-wide entry in `~/.codex/config.toml`, include only the server table, command and args below. Pass the project root as `workspace` on each call. To bind one project, include the full example.
 
 Add Goldfish to a trusted project-local `.codex/config.toml`:
 
@@ -150,38 +125,43 @@ cwd = "/absolute/path/to/your/project"
 env = { GOLDFISH_WORKSPACE = "/absolute/path/to/your/project" }
 ```
 
-You can put Goldfish in `~/.codex/config.toml` too, but that pins `GOLDFISH_WORKSPACE` to one repo. For Codex Desktop across multiple repos, keep the server entry in each project's `.codex/config.toml`.
+### Local checkout
 
-Goldfish skills in `.agents/skills` are discovered automatically when you launch Codex inside the repository; use their discovered names directly when your Codex client exposes slash commands.
+For manual MCP setups, clone once in a stable location outside your project. Reuse an existing installation if you have one.
+
+```sh
+git clone https://github.com/anortham/goldfish.git
+cd goldfish
+bun install --frozen-lockfile
+```
+
+Replace `/absolute/path/to/goldfish` with the directory shown by `pwd` or PowerShell's `Get-Location`. Quote paths with spaces in the shell and escape backslashes in JSON. Merge entries into existing configuration files. To update, run `git pull --ff-only` and `bun install --frozen-lockfile` in the clone, then restart the client.
+
+**Optional skills.** MCP registration alone exposes `checkpoint`, `recall` and `brief`. For clients that read `.agents/skills`, copy the desired folders from the clone's `skills/` into your project's `.agents/skills/`, preserving files such as `.agents/skills/recall/SKILL.md`. Check for name conflicts first. Refresh copies after upgrades.
 
 ### OpenCode
 
-OpenCode loads local MCP servers from `opencode.json` and can also discover repo-local skills from `.agents/skills`.
+After the [local checkout](#local-checkout), return to your project root and run:
 
-Add Goldfish to your `opencode.json`:
-
-```json
-{
-  "$schema": "https://opencode.ai/config.json",
-  "mcp": {
-    "goldfish": {
-      "type": "local",
-      "command": ["bun", "run", "/absolute/path/to/goldfish/src/server.ts"],
-      "enabled": true
-    }
-  }
-}
+```sh
+opencode mcp add goldfish -- bun run /absolute/path/to/goldfish/src/server.ts
+opencode mcp list
 ```
 
-OpenCode walks up the repository and loads matching `.agents/skills/*/SKILL.md`, so the checked-in Goldfish skills are available without extra copying.
+Look for `goldfish connected`. If the first list is empty, run it again after startup. For all projects, put `--global` before `--` in the add command.
 
-This repository ships a working `opencode.json` (paths relative to the repo root) you can copy as a starting point.
+To configure [OpenCode manually](https://opencode.ai/docs/mcp-servers), merge the `mcp.servers.goldfish` entry from [opencode.json](opencode.json) into your project's config. Replace `src/server.ts` with the absolute path to the Goldfish server. For [skills](https://opencode.ai/docs/skills), follow the copy step above or use `~/.agents/skills/` globally.
 
 ### Antigravity
 
-Antigravity (Google Antigravity CLI and IDE) loads MCP servers from `~/.gemini/config/mcp_config.json` and automatically discovers repo rules (`AGENTS.md`) and repo-local skills from `.agents/skills`.
+After the [local checkout](#local-checkout), register the server from a terminal and verify it:
 
-Add Goldfish to your `~/.gemini/config/mcp_config.json`:
+```sh
+agy mcp add goldfish bun run /absolute/path/to/goldfish/src/server.ts
+agy mcp list
+```
+
+Alternatively, edit `~/.gemini/config/mcp_config.json`:
 
 ```json
 {
@@ -194,49 +174,19 @@ Add Goldfish to your `~/.gemini/config/mcp_config.json`:
 }
 ```
 
-Or add it using the Antigravity CLI:
+Open `/mcp` to check the connection. For [skills](https://antigravity.google/docs/skills/), copy selected skill folders into the project's `.agents/skills/` or globally into `~/.gemini/config/skills/`. Run `/skills reload` or start a new conversation.
 
-```bash
-agy mcp add goldfish bun run /absolute/path/to/goldfish/src/server.ts
-```
-
-Antigravity walks up from your current working directory to the repository root and discovers `.agents/skills/*/SKILL.md` when working inside this repository. To use the skills listed below (`/brief`, `/brief-status`, `/checkpoint`, `/handoff`, `/recall`, `/report-issue`, `/review`, `/standup`, `/today`) across all your projects, register them in `~/.gemini/config/skills.json`:
+If your installation uses `~/.gemini/config/skills.json` for external directories, you can instead append this entry to its `entries` array:
 
 ```json
-{
-  "entries": [
-    {
-      "path": "/absolute/path/to/goldfish/skills"
-    }
-  ]
-}
+{ "path": "/absolute/path/to/goldfish/skills" }
 ```
 
 With a user-level Antigravity registration, pass `workspace` as the conversation's host-native absolute project root on every checkpoint, brief, and current-project recall call: `recall({ workspace: "/absolute/path/to/project" })`.
 
 ### VS Code with GitHub Copilot
 
-VS Code supports project-level MCP config in `.vscode/mcp.json`, supports the full MCP feature set, and can pair Goldfish with repo instructions for better memory habits.
-
-This repository ships a working `.vscode/mcp.json` you can copy. To create your own:
-
-```bash
-mkdir -p .vscode
-```
-
-Create `.vscode/mcp.json`:
-
-```json
-{
-  "servers": {
-    "Goldfish": {
-      "type": "stdio",
-      "command": "bun",
-      "args": ["run", "/absolute/path/to/goldfish/src/server.ts"]
-    }
-  }
-}
-```
+Use a [local checkout](#local-checkout) and create or edit `.vscode/mcp.json` in your project. The file in the Goldfish repo points at its own source tree. Use the absolute server path below for other projects.
 
 With a user-level VS Code registration, pass `workspace` as the conversation's host-native absolute project root on every checkpoint, brief, and current-project recall call. A project-level registration may omit it when `GOLDFISH_WORKSPACE` is fixed to an absolute path or a supported legacy Roots binding supplies it. Set it explicitly when the client does not provide Roots:
 
@@ -255,25 +205,23 @@ With a user-level VS Code registration, pass `workspace` as the conversation's h
 }
 ```
 
-If you want Copilot to consistently checkpoint and recall with Goldfish, copy `docs/goldfish-checkpoint.instructions-vs-code.md` into your repo's `.github/instructions/` folder (or adapt it to your preferred instructions layout). That file gives VS Code users a ready-made Goldfish instruction set instead of starting from a blank page.
+Run **MCP: List Servers** in the Command Palette, select **Goldfish**, review the command and start the server. In agent chat, check that the three tools are enabled.
 
-If you want the closer Claude-style experience, VS Code's agent plugins preview can also load Claude-format plugins. Goldfish already ships `.claude-plugin/plugin.json`, which VS Code can detect for plugin skills.
+For optional file-based guidance, save [the Copilot instructions](docs/goldfish-checkpoint.instructions-vs-code.md) as `.github/instructions/goldfish.instructions.md` in your project. VS Code matches the `.instructions.md` suffix.
 
-Two ways to wire that up:
-
-- Register a local Goldfish clone with the `chat.pluginLocations` setting in `settings.json`
-- Add a marketplace with `chat.plugins.marketplaces` if you want shared discovery instead of a direct local path
-
-Use `.vscode/mcp.json` when you only want the MCP tools. Use the plugin path when you want skills as well.
+**Plugin alternative.** VS Code supports [Claude-format plugins](https://code.visualstudio.com/docs/copilot/customization/agent-plugins). In **Agent Customizations → Plugins**, add `https://github.com/anortham/goldfish` under User or Workspace, or run **Chat: Install Plugin from Source**. Check which components your selected agent supports before adding a separate MCP entry.
 
 ### Any MCP Client
 
 Goldfish is a standard [MCP](https://modelcontextprotocol.io/) server, so any client that can launch a local stdio server can use the three core tools (`checkpoint`, `recall`, `brief`) and the server instructions.
 
-Goldfish 7.7.0 uses the split MCP TypeScript SDK v2 and serves both protocol eras through the same stdio command:
+After the [local checkout](#local-checkout), configure the client to launch `bun` with two arguments, `run` and the absolute path to `src/server.ts`. The equivalent command is:
 
-- **Legacy 2025-era clients** keep working, including roots discovery for clients that still provide it.
-- **Modern stateless 2026-07-28 clients** require the `workspace` tool argument as a host-native absolute project root for user-level calls. A project-level server may use a fixed absolute `GOLDFISH_WORKSPACE`; process cwd, registry, and parent-walk results never authorize access.
+```sh
+bun run /absolute/path/to/goldfish/src/server.ts
+```
+
+The client manages the process over standard input and output. A manual run waits for protocol messages. Use Ctrl+C to stop it. For a project-specific server, a fixed absolute `GOLDFISH_WORKSPACE` or supported legacy MCP Roots can supply the project path.
 
 What varies by client:
 
@@ -281,7 +229,7 @@ What varies by client:
 - **Workspace binding** is per-call for user-level registrations. Pass the conversation's host-native absolute project root on every checkpoint, brief, and current-project recall call. Omission and `"current"` are not user-level identity.
 - **Cross-project recall** uses `recall({ workspace: "all" })` only when requested explicitly. It is never a fallback for missing current-project identity, and `"all"` is invalid for checkpoint and brief.
 
-### Instruction-Only Harnesses (Zed, Amp, Jules, Cursor rules, Windsurf, Cline, Kiro, ...)
+### Optional instructions for other harnesses
 
 Many harnesses read a repo instruction file (`AGENTS.md`, `.cursor/rules/`, `.windsurf/rules/`, `.clinerules/`, `.kiro/steering/`) but never surface MCP server instructions. For those, copy the generated usage ruleset [`docs/agent-instructions/goldfish-usage.md`](docs/agent-instructions/goldfish-usage.md) into your repo's instruction surface.
 
@@ -308,7 +256,8 @@ Claude: [checkpoints: "Fixed JWT timeout by implementing refresh token rotation.
 [Session crashes or compacts]
 
 You: [new session]
-Claude: [auto-recalls checkpoint, picks up where it left off]
+You: "Resume the timeout fix using Goldfish."
+Claude: [recalls checkpoint, checks the current code, resumes work]
 ```
 
 **Saved to:** `{project}/.memories/2026-02-14/143022_a1b2.md`
@@ -356,7 +305,7 @@ Resume skips replaced records. Completing a brief preserves its checkboxes, incl
 
 ### Brief -- Track Durable Direction
 
-Briefs are compact strategic markdown documents that survive across sessions. They appear at the top of every recall response.
+Briefs are compact strategic markdown documents that survive across sessions. Project recall shows the active brief or a notice when it has gone stale.
 
 ```markdown
 ---
@@ -397,7 +346,7 @@ Timeout bugs and session drift keep burning time across sessions.
 
 ## Skills
 
-Goldfish ships 9 skills, listed below. Claude Code, Codex, and Cursor plugin installs expose them directly; OpenCode and Antigravity (and Codex or Cursor without the plugin) discover the same skill content from `.agents/skills/`.
+Goldfish ships 9 skills. The table uses short names. Claude Code plugin skills use a prefix, such as `/goldfish:recall`. In Codex, use the skill picker or type `$` and select the Goldfish skill. Other clients may use slash commands or load skills by description.
 
 | Skill | What It Does |
 |-------|-------------|
@@ -565,7 +514,7 @@ Log levels above `info` omit success and discovery counts. Restart older servers
 
 ## Architecture Decisions
 
-This is **iteration #5** of a developer memory system. Each iteration taught something:
+Goldfish has evolved through several storage and search designs.
 
 1. **Original Goldfish (TypeScript)** -- Good concepts, critical bugs: race conditions, date handling
 2. **Tusk (Bun + SQLite)** -- Fixed bugs, added complexity, hook spam disaster
@@ -707,7 +656,7 @@ Benchmarked on Apple Silicon (M-series).
 
 ### Plugin not loading
 
-1. Verify the plugin is installed: `claude plugin list`
+1. **Claude Code:** verify the plugin is installed with `claude plugin list`
 2. Ensure Bun is installed and available in your PATH
 3. Restart Claude Code (plugins load at startup)
 4. **Codex:** run `codex plugin list`, review `/hooks` and trust Goldfish's SessionStart hook, then start a new thread
@@ -720,8 +669,8 @@ If Goldfish refuses a Cursor write because no workspace is bound, pass the conve
 ### Checkpoints not saving
 
 1. Check that `.memories/` is writable in your project directory
-2. Run `bun run src/server.ts` directly to see error output
-3. Each checkpoint is ~1KB -- disk space is rarely an issue
+2. From a local Goldfish checkout, run `bun run src/server.ts` to check for startup errors. Stop it with Ctrl+C.
+3. Check the workspace path in the [installation test](#verify-the-installation).
 
 ### Recall returns nothing
 
@@ -760,7 +709,3 @@ If Goldfish refuses a Cursor write because no workspace is bound, pass the conve
 ## License
 
 MIT
-
----
-
-Fifth time's the charm.
