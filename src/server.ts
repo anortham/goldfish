@@ -24,6 +24,7 @@ import {
   WORKSPACE_SUGGESTIONS_LABEL
 } from './workspace-recovery.js';
 import { listRegisteredProjects } from './registry.js';
+import { usageLabels } from './usage.js';
 
 export const SERVER_VERSION = '8.3.0';
 const WORKSPACE_AWARE_TOOLS = new Set(['checkpoint', 'recall', 'brief']);
@@ -163,7 +164,14 @@ export function createServer() {
       instructions: getInstructions()
     }
   );
-  server.setRequestHandler('tools/list', async () => {
+  let listed = false;
+  let used = false;
+  const trackUsage = process.env.GOLDFISH_USAGE !== 'off';
+  server.setRequestHandler('tools/list', async (_, ctx) => {
+    if (trackUsage && !listed) {
+      listed = true;
+      void getLogger().info(`tools.list ${usageLabels(readMcpClientName(ctx, server))}`);
+    }
     return { tools: getTools() };
   });
 
@@ -171,6 +179,16 @@ export function createServer() {
     const { name, arguments: args } = request.params;
     const log = getLogger();
     const start = performance.now();
+    const actor = extractObservedActor(ctx, server);
+    const tool = WORKSPACE_AWARE_TOOLS.has(name) ? name : 'unknown';
+    const first = Number(!used);
+    used = true;
+    const record = (failed: boolean) => {
+      const ms = (performance.now() - start).toFixed(1);
+      const next = !failed && tool === 'checkpoint' && typeof args?.next === 'string' && args.next.trim() !== '';
+      const usage = trackUsage ? ` ${usageLabels(actor?.harness)} first=${first} next=${Number(next)}` : '';
+      void log[failed ? 'error' : 'info'](`tool.call name=${tool} duration=${ms}ms${usage}`);
+    };
 
     try {
       const { args: hydratedArgs } = await hydrateWorkspaceArguments(
@@ -184,7 +202,7 @@ export function createServer() {
         case 'checkpoint':
           result = await handleCheckpoint(
             hydratedArgs as unknown as CheckpointArgs,
-            extractObservedActor(ctx, server)
+            actor
           );
           break;
         case 'recall':
@@ -197,12 +215,10 @@ export function createServer() {
           throw new Error(`Unknown tool: ${name}`);
       }
 
-      const ms = (performance.now() - start).toFixed(1);
-      log.info(`tool.call name=${name} duration=${ms}ms`);
+      record(false);
       return result;
     } catch (error: any) {
-      const ms = (performance.now() - start).toFixed(1);
-      log.error(`tool.call name=${name} duration=${ms}ms`, error);
+      record(true);
       let message = error?.message ?? String(error);
       if (typeof message === 'string' && message.includes(WORKSPACE_UNBOUND_MESSAGE)) {
         try {
@@ -235,7 +251,7 @@ export async function startServer() {
   void serveStdio(() => createServer());
 
   const log = getLogger();
-  log.info(`server.start version=${SERVER_VERSION} workspace=${process.cwd()}`);
+  log.info(`server.start version=${SERVER_VERSION}`);
   log.cleanup();
 
   console.error('Goldfish MCP Server started');

@@ -74,3 +74,18 @@ The continuation did save a checkpoint after Antigravity stopped. It is outside 
 
 The audit covers this machine's retained history. Deleted sessions, other machines and missing tool records remain unknown.
 The report contains aggregate findings. It includes no raw transcripts or user identifiers.
+
+## Follow-up checks on December 13
+
+After the audit, I enabled Goldfish in the local Antigravity CLI and in T3.
+Both agents read an empty test workspace through Goldfish. T3 exposed the tools on demand.
+An Antigravity CLI session saved a cursor pagination handoff in the receiving project only.
+A fresh session recovered the exact first action. Both sessions had explicit prompts.
+The isolated [usage report](../../README.md#local-usage-statistics) counted two server instances,
+four recalls and one checkpoint with a next step. The server had no model label.
+
+Claude Haiku 4.5 ran seven mocked cases after the guidance changes.
+All three handoff documents and the routine edit passed. All three checkpoint cases saved the expected content.
+Those three cases failed the skill invocation check because the model called the tool directly.
+Earlier runs also missed saves. One run per final case cannot establish reliability.
+Keep the skill and tool checks separate. Repeat the same tasks with verified tool access before comparing models.

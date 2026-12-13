@@ -29,6 +29,10 @@ Checkpoint when:
 - A surprising failure teaches something (record the evidence)
 - You stop with unfinished work, or context compaction is near (record the next step in \`next\`)
 
+For a warranted save, use the checkpoint skill if available. In Claude Code, invoke Skill("goldfish:checkpoint") before saving unless already loaded. Call this tool once to persist the checkpoint.
+
+For unfinished handoffs, verify the receiving project's path and write permission. Save only relevant context there with the first action in \`next\`.
+
 A routine edit or commit needs no checkpoint. When a checkpoint is warranted and a commit follows, write it **BEFORE the commit** so the checkpoint file is included in the commit.
 
 Space out checkpoints so each captures distinct progress, one per logical milestone. If you've already checkpointed in this conversation, capture only what's new: progress, decisions, and discoveries since your last checkpoint.

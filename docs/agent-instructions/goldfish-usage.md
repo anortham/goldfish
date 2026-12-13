@@ -19,7 +19,7 @@ Checkpoint what a future session will need. Don't ask permission, do it.
 **Checkpoint when:**
 - A consequential decision (note the rejected option)
 - A surprising failure (with evidence)
-- Stopping with unfinished work, or before compaction (set `next`)
+- Stopping or compacting with unfinished work (first action in `next`). For handoffs, verify the receiving project and write access.
 
 Routine edits and commits need none. If a commit follows, checkpoint **BEFORE the commit** so it ships to other machines.
 
@@ -30,7 +30,7 @@ See the checkpoint tool description.
 Save a brief when direction or context must survive:
 brief({ workspace: "/absolute/path/to/project", action: "save", title: "...", content: "..." })
 
-Keep the brief honest: update it when goals or constraints shift, complete it when the work lands, archive it when superseded. activate: true activates; activate: false keeps the current brief. Use briefs for direction, not copied plans.
+For a brief, update it when goals or constraints shift, complete it when the work lands, archive it when superseded. activate: true activates it. Use false to keep the current brief. Record direction, not copied plans.
 
 ## Recall
 

@@ -1308,6 +1308,69 @@ describe('Observed actor identity', () => {
     return checkpoints.find(c => c.description === description);
   }
 
+  it('can disable local usage labels without disabling tool calls', async () => {
+    const { createLogger, _resetForTests } = await import('../src/logger');
+    const logDir = join(TEST_DIR, 'logs');
+    const log = createLogger({ logDir });
+    const prev = process.env.GOLDFISH_USAGE;
+    process.env.GOLDFISH_USAGE = 'off';
+    const { client, server } = await connectLegacyClient('codex');
+    try {
+      await client.listTools();
+      const result = await client.callTool({ name: 'recall', arguments: { workspace: TEST_DIR } });
+      expect(result.isError).not.toBe(true);
+      await log.flush();
+      const files = await readdir(logDir);
+      const lines = await Bun.file(join(logDir, files[0]!)).text();
+      expect(lines).toContain('tool.call name=recall');
+      expect(lines).not.toContain('harness=');
+      expect(lines).not.toContain('tools.list');
+    } finally {
+      if (prev === undefined) delete process.env.GOLDFISH_USAGE;
+      else process.env.GOLDFISH_USAGE = prev;
+      _resetForTests();
+      await Promise.all([client.close(), server.close()]);
+    }
+  });
+
+  it('counts discovery, usage and next steps without recording private data', async () => {
+    const { createLogger, _resetForTests } = await import('../src/logger');
+    const logDir = join(TEST_DIR, 'logs');
+    const log = createLogger({ logDir });
+    const oldModel = process.env.GOLDFISH_MODEL;
+    process.env.GOLDFISH_MODEL = 'gemini-4-neon-high';
+    const { client, server } = await connectLegacyClient('antigravity-client');
+    try {
+      await client.listTools();
+      await client.listTools();
+      await client.callTool({ name: 'recall', arguments: { workspace: TEST_DIR, search: 'private' } });
+      for (const next of ['private step', '   ']) {
+        await client.callTool({ name: 'checkpoint', arguments: { workspace: TEST_DIR, description: 'private', next } });
+      }
+      await client.callTool({ name: 'checkpoint', arguments: { workspace: TEST_DIR, description_file: 'private.md' } });
+      await log.flush();
+      const files = await readdir(logDir);
+      const lines = await Bun.file(join(logDir, files.find(f => f.endsWith('.log'))!)).text();
+      expect(lines).not.toContain('private');
+      expect(lines).not.toContain(TEST_DIR);
+      expect(lines).toContain('harness=antigravity');
+      const usage = await Bun.$`bun run src/usage.ts`.env({ ...process.env, GOLDFISH_HOME: TEST_DIR }).quiet();
+      expect(usage.stdout.toString()).toContain('antigravity\tgemini-4-neon-high\t1\t1\t1\t2\t1\t0\t1');
+    } finally {
+      if (oldModel === undefined) delete process.env.GOLDFISH_MODEL;
+      else process.env.GOLDFISH_MODEL = oldModel;
+      _resetForTests();
+      await Promise.all([client.close(), server.close()]);
+    }
+  });
+
+  it('guides unfinished handoffs to the receiving project and leaves completed tasks alone', async () => {
+    const { getInstructions } = await import('../src/server');
+    expect(getInstructions()).toContain('receiving project');
+    expect(getInstructions()).toContain('first action in `next`');
+    expect(getInstructions()).toContain('Routine edits and commits need none');
+  });
+
   it('exports the default session sentinel', async () => {
     const { DEFAULT_SESSION_KEY } = await import('../src/server');
     expect(DEFAULT_SESSION_KEY).toBe('default');

@@ -6,6 +6,7 @@
   "main": "src/server.ts",
   "scripts": {
     "dev": "bun run src/server.ts",
+    "usage": "bun run src/usage.ts",
     "test": "bun test",
     "test:watch": "bun test --watch",
     "test:coverage": "bun test --coverage",

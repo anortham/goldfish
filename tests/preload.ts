@@ -19,3 +19,5 @@ process.env.GOLDFISH_HOME = mkdtempSync(join(tmpdir(), 'goldfish-test-home-'));
 delete process.env.GOLDFISH_HARNESS;
 delete process.env.GOLDFISH_MODEL;
 delete process.env.GOLDFISH_SESSION;
+delete process.env.GOLDFISH_USAGE;
+delete process.env.GOLDFISH_LOG_LEVEL;

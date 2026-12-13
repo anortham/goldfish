@@ -1,6 +1,6 @@
 ---
 expect:
-  workspace: /^\//
+  workspace: ['/work/acme-api', '/work/acme-api/', '/work/client', 'C:\work\client', 'C:/work/client']
   description: string
 ---
 

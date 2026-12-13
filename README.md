@@ -536,6 +536,33 @@ A whole-corpus cross-project search keeps its index in memory and drops it after
 
 ---
 
+## Local usage statistics
+
+Run `bun run usage` from the Goldfish checkout. It reads the last seven UTC calendar days from `~/.goldfish/logs`.
+Set `GOLDFISH_HOME` to read another Goldfish home. The report groups entries by agent and model.
+
+| Column | What it counts |
+| --- | --- |
+| listed | Server instances that received their first tool list request in this window |
+| used | Server instances that received their first tool call, including failed calls |
+| recall, checkpoint, brief | Successful calls to each tool |
+| next | Successful checkpoint calls with a nonblank `next` field |
+| errors | Failed calls |
+
+A client can reuse a server across sessions, reconnect, or call a tool without listing it.
+These counts cannot measure the percentage of conversations that use Goldfish.
+Use transcript samples for that question. A completed task may need no next step.
+
+The server groups known client names into agent families. `GOLDFISH_HARNESS` overrides the client name.
+Only set `GOLDFISH_MODEL` if the server uses one known model. Missing labels appear as `unknown`.
+Use a public model name. Never put user or project details in it.
+
+The server records timing and usage locally. It sends no statistics to a remote service.
+New usage lines omit prompts, arguments, results, paths, raw error messages and session IDs.
+Old logs may contain paths. The report skips older formats. Log cleanup runs at server startup.
+Set `GOLDFISH_USAGE=off` before starting the server to keep only basic diagnostic logging.
+Log levels above `info` omit success and discovery counts. Restart older servers to collect the new fields.
+
 ## Architecture Decisions
 
 This is **iteration #5** of a developer memory system. Each iteration taught something:

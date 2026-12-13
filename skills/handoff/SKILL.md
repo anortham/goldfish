@@ -1,10 +1,13 @@
 ---
 name: handoff
-description: Produces a structured session-resumption summary for one project from the active brief, recent checkpoints, and git state. Use when returning to a project after time away, switching harnesses, or handing work off to another agent
+description: Produces a resumption document from the active brief, recent checkpoints, and git state. Use when returning to a project or preparing a summary for another agent. Requests to save a handoff go to /checkpoint.
 argument-hint: "[--since 2d]"
 ---
 
 # Handoff
+
+If the user asks to save a handoff, use `/checkpoint` first. Save unfinished work in the authorized receiving project.
+Continue with this workflow only if the user also needs a resumption document.
 
 ## Workspace binding
 
@@ -49,6 +52,9 @@ Use `full: true` for git context, file paths, and detailed evidence. If output t
 Git state validates the retrieved history. The last commit does not create an implicit branch or date filter.
 
 ### 2. Capture git state
+
+If you cannot run Git, write "Git state unavailable" and finish the document from the brief and checkpoints.
+Mark unverified claims as historical. Do not ask the user to run commands.
 
 ```bash
 git rev-parse --abbrev-ref HEAD

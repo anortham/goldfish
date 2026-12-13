@@ -8,6 +8,7 @@ import { checkVersionAgainstTags } from '../scripts/version-tag-check';
 import { buildUsageDoc } from '../scripts/build-usage-doc';
 import { SERVER_VERSION } from '../src/server';
 import { getInstructions } from '../src/instructions';
+import { getTools } from '../src/tools';
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const ABSOLUTE_WORKSPACE_EXAMPLE = 'workspace: "/absolute/path/to/project"';
@@ -237,6 +238,39 @@ describe('mirrored agent assets stay fresh', () => {
     expect(content).toContain('workspace?: string;     // Absolute path; "all" is explicit cross-project recall');
     expect(content).not.toContain('Defaults to current workspace');
     expect(content).not.toContain("'current' | 'all' | specific path");
+  });
+
+  it('accepts native absolute checkpoint paths and rejects relative mock destinations', async () => {
+    const mock = await readFile(join(repoRoot, 'evals/mocks/goldfish/checkpoint.md'), 'utf8');
+    const { expect: fields } = parseYaml(mock.split('---')[1]!);
+    expect(fields.workspace).toContain('/work/client');
+    expect(fields.workspace).toContain('C:\\work\\client');
+    for (const root of fields.workspace) expect(root).toMatch(/^(?:\/|[A-Za-z]:[\\/])/);
+  });
+
+  it('exposes unfinished handoff routing before and after checkpoint discovery', async () => {
+    const skill = await readFile(join(repoRoot, 'skills/checkpoint/SKILL.md'), 'utf8');
+    const summary = skill.match(/^description: (.+)$/m)![1]!;
+    const tool = getTools().find(t => t.name === 'checkpoint')!;
+    for (const text of [summary, tool.description!]) {
+      expect(text).toContain('receiving project');
+      expect(text).toContain('next');
+    }
+    expect(skill).toContain('If the destination is unclear');
+    expect(tool.description).toContain('checkpoint skill if available');
+  });
+
+  it('keeps handoffs useful without git and names the Claude checkpoint skill', async () => {
+    const handoff = await readFile(join(repoRoot, 'skills/handoff/SKILL.md'), 'utf8');
+    expect(handoff).toContain('Git state unavailable');
+    expect(handoff).toContain('finish the document');
+    expect(getTools().find(t => t.name === 'checkpoint')!.description).toContain('goldfish:checkpoint');
+  });
+
+  it('routes requests to save a handoff to the checkpoint skill before reading history', async () => {
+    const handoff = await readFile(join(repoRoot, 'skills/handoff/SKILL.md'), 'utf8');
+    expect(handoff.split('## Workflow')[0]).toContain('save a handoff');
+    expect(handoff.split('## Workflow')[0]).toContain('/checkpoint');
   });
 
   it('avoids redundant double-recall workflows in handoff and brief-status', async () => {

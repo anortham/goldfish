@@ -1,10 +1,12 @@
 ---
 name: checkpoint
-description: Saves developer context to Goldfish memory as a structured markdown checkpoint. Use when a consequential decision, a surprising failure, or unfinished work must survive the session, not for routine edits or commits
+description: Saves a structured Goldfish checkpoint. Use when asked to save a handoff or when a consequential decision, a surprising failure, or unfinished work must survive the session. For unfinished handoffs, record the first action in the next field of the authorized receiving project. Routine edits and commits need none.
 argument-hint: "[summary of decision, failure, or next step]"
 ---
 
 # Checkpoint — Save Developer Memory
+
+For a warranted save, call the Goldfish checkpoint tool. Confirm the returned workspace and file before reporting success.
 
 ## Workspace binding
 
@@ -19,6 +21,10 @@ Checkpoint when a future session will need what you know now:
 - **Unfinished work** — a stopping point, a task switch, or context compaction ahead while work remains. Record the next step in `next`.
 
 A routine edit or commit needs no checkpoint; git already records it. When a checkpoint is warranted and a commit follows, write the checkpoint BEFORE the commit so the checkpoint file rides along in it.
+
+For a handoff across projects, check the receiving project's absolute path and permission to write there.
+Save only the context that belongs there. Put the first concrete action in `next`.
+If the destination is unclear or you lack permission, give the user a handoff without writing to another project.
 
 Set `next` whenever work continues: it is the field a resuming session uses most. Space out checkpoints so each one captures a distinct piece of progress — one per logical milestone is the right cadence.
 
