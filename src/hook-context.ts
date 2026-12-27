@@ -10,14 +10,14 @@
  * Build the static guidance injected at session start.
  */
 export function getHookContext(): string {
-  return `# Goldfish Memory
+  return `# Goldfish
 
 This session has the goldfish MCP tools \`checkpoint\`, \`recall\`, and \`brief\`. If they are not listed, they are deferred: search for them before you say that memory is unavailable.
 
-- **Save a checkpoint without asking** when you make a consequential decision, hit a surprising failure, or stop with unfinished work that a later session or another person continues. Put the first action in \`next\`. Routine edits and commits need none.
-- Write the checkpoint **BEFORE the commit** and commit \`.memories/\` with it. Never add \`.memories/\` to .gitignore.
-- Write the description as structured markdown: WHAT changed, WHY, HOW, and the IMPACT on the next session.
+- **Save a checkpoint without asking** when you make a consequential decision, hit a surprising failure, or stop with unfinished work. Put the first action in \`next\`. Routine edits and commits need none.
+- Save a project decision or verdict even when no file changed: other agents cannot read your private memory notes.
+- Write it **BEFORE the commit**, as markdown with WHAT, WHY, HOW, IMPACT. Commit \`.memories/\` with it. Never git-ignore it.
 - Call \`recall\` when resuming prior work, after context loss, when asked, or when earlier decisions matter. Verify drift-prone facts against live sources.
-- Keep project direction in a \`brief\`. Update it when goals shift, complete it when the work lands, archive it when superseded.
+- Keep project direction in a \`brief\`. Update it when direction changes or the project is dropped, complete it when the work lands, archive it when superseded.
 - Pass the host-native absolute project root as \`workspace\` on every call. In a git worktree, pass the worktree path, not the main checkout.`;
 }

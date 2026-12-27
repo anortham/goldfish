@@ -72,6 +72,9 @@ Cursor discovers repo-local skills from `.agents/skills/` as well as plugin skil
 | `src/checkpoints.ts` | Checkpoint storage and brief affinity | `tests/checkpoints.test.ts` |
 | `src/briefs.ts` | Brief storage and activation | `tests/briefs.test.ts` |
 | `src/recall.ts` | Recall aggregation across date ranges and workspaces | `tests/recall.test.ts` |
+| `src/resume.ts` | Checkpoint order for `resume: true` | `tests/handoff-recall.test.ts` |
+| `src/worktrees.ts` | Hint about checkpoints in sibling worktrees | `tests/worktree-hint.test.ts` |
+| `src/open-next.ts` | Open next step named after a save | `tests/open-next.test.ts` |
 | `src/ranking.ts` | Orama BM25 search ranking | `tests/ranking.test.ts` |
 | `src/digests.ts` | Compact retrieval digests and compact search descriptions | `tests/digests.test.ts` |
 | `src/registry.ts` | Cross-project registry | `tests/registry.test.ts` |
@@ -262,6 +265,8 @@ MCP tool descriptions are **directive about quality, encouraging about frequency
 - **Frequency guidance is selective and positive**: three concrete triggers — a consequential decision, a surprising failure, unfinished work (stopping point or compaction, with `next`). A routine edit or commit needs no checkpoint; a warranted checkpoint is still written before its commit. No "Do NOT" lists.
 - **Recall is invoked manually and conditionally**: agents call `recall()` when resuming prior work, after context loss or compaction, or when earlier decisions are relevant — not reflexively at every session start; users can also invoke `/recall` for targeted queries. Recalled context is historical evidence: preserve its decisions, verify drift-prone facts.
 - **Intent-blame filters**: `file` and `symbol` params query already-captured frontmatter; encourage `symbols` on checkpoints, and writing a warranted checkpoint before its commit for file coverage.
+- **One active brief**: when a brief becomes active, Goldfish archives the previous active one and says so. A 2026-12 usage study found 36 briefs with status active in 18 projects, because agents did not archive them by hand.
+- **Open next step**: the reply to a checkpoint save names the open `next` on the same branch or brief, so the agent can supersede it.
 - **Brief lifecycle nudges**: recall suppresses an active brief with no activity for 7+ days (a stale notice appears in its place), and surfaces a refresh warning when the brief text hasn't been updated in 14+ days even though recent checkpoints keep it active.
 - **Briefs keep strong language**: brief persistence genuinely matters and the directive tone is warranted there.
 
@@ -277,7 +282,7 @@ Claude Code enforces a **2,000 character cap** on both server instructions (`get
 - Deliberate exception: the checkpoint trigger list (including the write-before-commit rule) appears in both surfaces because non-Claude MCP clients may never show server instructions — the tool description is the only behavioral surface they see.
 - `getTools()` marks every tool with `_meta["anthropic/alwaysLoad"]: true` so Claude Code loads it at session start instead of deferring it behind ToolSearch. code-kb measured the same fix: a hook line telling agents to search for deferred tools changed nothing (0/12 runs), the flag did (22/24). The hook's deferred-tools paragraph stays for hosts that ignore the flag.
 - Every session pays for the hook payload, the instructions, the tool schemas, and the skill descriptions. `tests/hooks.test.ts` and `tests/agent-assets.test.ts` hold a character budget for each. Cut other text before you raise a budget.
-- The SessionStart hook payload (`src/hook-context.ts`) is a short text of its own, not a copy of `getInstructions()`. It holds the rules that must survive in a host that hides both the instructions and the tool descriptions. In tests on 2026-12-27 (Claude Code 2.1.358, Opus 5.6) an agent that stopped with unfinished work saved and committed a checkpoint in 10 of 10 runs with the short payload, 8 of 8 with the long one, and 2 of 8 with no hook.
+- The SessionStart hook payload (`src/hook-context.ts`) is a short text of its own, not a copy of `getInstructions()`. It holds the rules that must survive in a host that hides both the instructions and the tool descriptions. In tests on 2026-12-27 (Claude Code 2.1.358, Opus 5.6) an agent that stopped with unfinished work saved and committed a checkpoint in 10 of 10 runs with the short payload, 8 of 8 with the long one, and 2 of 8 with no hook. The text changed after that test, and the new text has no eval result yet.
 
 ---
 

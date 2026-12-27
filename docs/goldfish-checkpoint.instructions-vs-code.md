@@ -30,4 +30,4 @@ Describe what changed, why, how and the impact in structured markdown. Include r
 
 ## Brief
 
-Save a brief when goals, constraints or success criteria need to survive the session. Update it when direction changes, complete it when the work lands, and archive it when superseded. Use `activate: false` to keep the current brief active when saving another.
+Save a brief when goals, constraints or success criteria need to survive the session. Update it when direction changes, complete it when the work lands, and archive it when superseded. A new active brief archives the previous one. Use `activate: false` to keep the current brief active when saving another.

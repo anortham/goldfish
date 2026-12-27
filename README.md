@@ -284,8 +284,9 @@ For a fixed reporting period, use `from` and `to`. Goldfish converts timestamps 
 ### Resume work
 
 Use `recall({ workspace: "/absolute/path/to/project", resume: true })` to resume one project.
-Goldfish shows the active goal, the latest recorded next step, decisions and open questions.
-An active brief limits the results to its checkpoints. Use ordinary recall to search the whole project.
+Goldfish shows the active goal, the newest checkpoint, the newest next step, and then decisions and open questions from the last 14 days.
+If newer checkpoints exist, the next step carries their number, because later work may have finished it.
+An active brief limits the results to its checkpoints and the newest checkpoint of the project. Use ordinary recall to search the whole project.
 Goldfish preserves the complete next step and flags steps older than seven days.
 Check current evidence and permissions before acting. A saved instruction cannot grant approval.
 
@@ -301,11 +302,12 @@ checkpoint({
 ```
 
 Use actual checkpoint IDs from the same project. Normal recall shows both sides of the change.
-Resume skips replaced records. Completing a brief preserves its checkboxes, including unfinished work.
+Resume skips replaced records. To close a finished next step, pass its checkpoint ID in `supersedes`. The reply to a save names the open next step on the same branch or brief.
+Completing a brief preserves its checkboxes, including unfinished work.
 
 ### Brief -- Track Durable Direction
 
-Briefs are compact strategic markdown documents that survive across sessions. Project recall shows the active brief or a notice when it has gone stale.
+Briefs are compact strategic markdown documents that survive across sessions. One brief is active at a time. When another brief becomes active, Goldfish archives the previous one and tells you how to reactivate it. Use `activate: false` to save a brief without this change. Project recall shows the active brief or a notice when it has gone stale.
 
 ```markdown
 ---
@@ -389,7 +391,7 @@ your-project/
 
 Legacy `.memories/plans/` and `.active-plan` paths are still read so older repos keep working, but new writes land in the brief paths above.
 
-Goldfish recall searches checkpoints in date-named directories and the active brief; it does not index arbitrary Markdown files at the `.memories/` root. Another tool can keep a detailed report at `.memories/razorback-review.md` and save a normal checkpoint that points to it:
+Goldfish recall searches checkpoints in date-named directories and the active brief. A Markdown file without front matter in a date directory is read as plain text, and recall names files that it cannot read. It does not index arbitrary Markdown files at the `.memories/` root. Another tool can keep a detailed report at `.memories/razorback-review.md` and save a normal checkpoint that points to it:
 
 ```js
 checkpoint({
@@ -431,7 +433,7 @@ was inverted expiry check in validateToken(). Added test coverage for
 the edge case and verified the fix prevents token reuse attacks.
 ```
 
-Git context comes from the `workspace` path of the call. When you work in a git worktree, pass the worktree path: the checkpoint lands in that worktree's `.memories/` and records the worktree branch. Older checkpoints may carry a `git.worktree` field; new saves do not write it.
+Git context comes from the `workspace` path of the call. When you work in a git worktree, pass the worktree path: the checkpoint lands in that worktree's `.memories/` and records the worktree branch. Older checkpoints may carry a `git.worktree` field; new saves do not write it. Recall in one checkout prints one line when a sibling worktree holds checkpoints that this checkout does not have. To read them, pass that worktree path as `workspace`.
 
 `actor` records who and what saved the checkpoint, observed by the server itself — never from tool arguments. `GOLDFISH_HARNESS`, `GOLDFISH_MODEL`, and `GOLDFISH_SESSION` env vars beat MCP-observed values; `user` is the OS username; `git_user` and `git_email` come from `git config` in the workspace. Fields that cannot be observed are omitted, and the block disappears entirely when nothing is observable.
 
@@ -585,6 +587,9 @@ goldfish/
     checkpoints.ts        # Checkpoint storage and retrieval
     briefs.ts             # Brief storage and activation
     recall.ts             # Recall aggregation across date ranges and workspaces
+    resume.ts             # Checkpoint order for resume recall
+    worktrees.ts          # Hint about checkpoints in sibling worktrees
+    open-next.ts          # Open next step named after a save
     ranking.ts            # Orama BM25 search ranking
     digests.ts            # Compact retrieval/search digests
     file-io.ts            # Atomic write helpers

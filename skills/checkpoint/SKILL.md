@@ -20,6 +20,8 @@ Checkpoint when a future session will need what you know now:
 - **Surprising failure** — a root cause, blocker, or discovery that cost real investigation. Record the evidence.
 - **Unfinished work** — a stopping point, a task switch, or context compaction ahead while work remains. Record the next step in `next`.
 
+A project decision or verdict needs a checkpoint even when no file changed. Other agents cannot read your private memory notes.
+
 A routine edit or commit needs no checkpoint; git already records it. When a checkpoint is warranted and a commit follows, write the checkpoint BEFORE the commit so the checkpoint file rides along in it.
 
 For a handoff across projects, check the receiving project's absolute path and permission to write there.
@@ -82,6 +84,7 @@ All types benefit from `symbols`, `next`, `impact`, and `unknowns` (open questio
 
 When a decision replaces an earlier one, include its verified checkpoint ID in `supersedes: ["checkpoint_5e18d7d3"]`.
 List only records this checkpoint replaces in the same project. Explain why the decision changed.
+The reply to a save can name an open next step. If your work finished it, pass that ID in `supersedes` in your next save. Do not edit the old file.
 If a task still needs approval, preserve that condition in `next`.
 
 Populate `symbols` with the key functions, classes, or modules you touched (e.g. `["resolveWorkspace", "resolveActiveBrief"]`). Intent-blame recall can filter on them later with `recall({ workspace: "/absolute/path/to/project", symbol: "resolveWorkspace" })`.
