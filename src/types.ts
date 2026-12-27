@@ -147,7 +147,7 @@ export interface WorktreeHint {
 export interface RecallResult {
   worktreeHint?: WorktreeHint;
   briefOnly?: boolean;       // limit 0: checkpoints were not read
-  openNext?: OpenNext;       // Resume only: the newest next step, when its checkpoint is not in this page
+  openNext?: OpenNext;       // Resume only, first page: the newest next step
   unreadable?: string[];     // Paths of checkpoint files that could not be parsed or read
   total?: number;
   checkpoints: Checkpoint[];

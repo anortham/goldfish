@@ -339,8 +339,9 @@ export async function handleRecall(
       shown += 1;
     }
   }
-  if (result.openNext) {
-    const { id, timestamp, next, newerCount } = result.openNext;
+  const { openNext } = result;
+  if (openNext && !result.checkpoints.slice(0, shown).some(c => c.id === openNext.id)) {
+    const { id, timestamp, next, newerCount } = openNext;
     lines.push(`${nextStepLabel({ timestamp, newerSinceNext: newerCount })}, from ${id}: ${next}`);
   }
   const offset = args.offset ?? 0;

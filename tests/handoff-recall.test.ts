@@ -134,6 +134,40 @@ test('resume shows the newest checkpoint even when it belongs to another brief',
   expect(text).toContain('2 newer checkpoints since this next step');
 });
 
+test('resume filters do not hide newer project work from the next step label', async () => {
+  await writeDatedCheckpoint(3, 'planned', { type: 'decision', tags: ['x'], briefId: 'b1', symbols: ['deploy'], next: 'Do deploy' });
+  await writeDatedCheckpoint(1, 'newest');
+  const to = new Date(Date.now() - 2 * 86_400_000).toISOString();
+  for (const filter of [{ type: 'decision' as const }, { tags: ['x'] }, { briefId: 'b1' }, { symbol: 'deploy' }, { to }]) {
+    const text = (await handleRecall({ workspace, resume: true, ...filter })).content[0]!.text;
+    expect(text).toContain('1 newer checkpoint since this next step');
+    expect(text).not.toMatch(/^Next: /m);
+    expect(text).not.toContain('Work newest');
+  }
+});
+
+test('a filtered next step outside the active brief also counts newer work', async () => {
+  await saveBrief({ workspace, id: 'current', title: 'Current', content: 'Current goal' });
+  await writeDatedCheckpoint(2, 'planned', { type: 'decision', briefId: 'other', next: 'Rename module' });
+  await writeDatedCheckpoint(1, 'newest', { briefId: 'current' });
+  const text = (await handleRecall({ workspace, resume: true, type: 'decision' })).content[0]!.text;
+  expect(text).toContain('1 newer checkpoint since this next step');
+});
+
+test('the newest next step survives when the full text budget drops its checkpoint', async () => {
+  await writeDatedCheckpoint(2, 'planned', { next: 'Do deploy' });
+  await writeDatedCheckpoint(0, 'newest', { description: 'a'.repeat(21_000) });
+  const text = (await handleRecall({ workspace, resume: true, full: true })).content[0]!.text;
+  expect(text).toContain('showing 1 of 2');
+  expect(text).toContain('1 newer checkpoint since this next step, verify first), from planned: Do deploy');
+});
+
+test('resume prints the newest next step once when its checkpoint is shown', async () => {
+  await writeDatedCheckpoint(2, 'planned', { next: 'Do deploy' });
+  await writeDatedCheckpoint(0, 'newest');
+  expect((await resumeText()).split('Do deploy')).toHaveLength(2);
+});
+
 test('search shows the source field and a passage around the actual match', async () => {
   await saveCheckpoint({ workspace, description: '# Deployment\n' + 'notes '.repeat(100) + 'canary rollback failed', decision: 'Stop rollout' });
   const text = (await handleRecall({ workspace, search: 'rollback' })).content[0]!.text;

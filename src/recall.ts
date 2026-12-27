@@ -486,22 +486,25 @@ function hasDateParams(options: RecallOptions): boolean {
 
 async function loadRawWorkspaceCheckpoints(workspace: string, options: RecallOptions) {
   let checkpoints: Checkpoint[];
+  let history: Checkpoint[];
   let unreadable: string[];
   let fingerprint = '';
   if (hasDateParams(options)) {
     const { from, to } = getDateRange(options);
     // Later checkpoints can replace an in-range decision even after the requested end date.
-    const history = await loadDateRangeResolved(workspace, from, '9999-12-31');
-    checkpoints = filterByDateRange(annotateSuperseded(history.checkpoints), from, to);
+    const corpus = await loadDateRangeResolved(workspace, from, '9999-12-31');
+    history = annotateSuperseded(corpus.checkpoints);
+    checkpoints = filterByDateRange(history, from, to);
     const lastDay = new Date(to).toISOString().slice(0, 10);
-    unreadable = history.unreadable.filter(path => basename(dirname(path)) <= lastDay);
+    unreadable = corpus.unreadable.filter(path => basename(dirname(path)) <= lastDay);
   } else {
     const corpus = await getAllCheckpointsWithFingerprintResolved(workspace);
-    checkpoints = annotateSuperseded(corpus.checkpoints);
+    history = annotateSuperseded(corpus.checkpoints);
+    checkpoints = history;
     fingerprint = corpus.fingerprint;
     unreadable = corpus.unreadable;
   }
-  return { checkpoints, fingerprint, unreadable };
+  return { checkpoints, history, fingerprint, unreadable };
 }
 
 async function loadWorkspaceCheckpoints(workspace: string, options: RecallOptions) {
@@ -620,10 +623,12 @@ async function recallFromWorkspace(
     ? await searchCheckpoints(options.search, scopedCheckpoints, cacheKey)
     : [...scopedCheckpoints].sort((a, b) => compareIsoTimestamps(b.timestamp, a.timestamp));
   let openNext: OpenNext | undefined;
-  if (options.resume) ({ checkpoints: matches, openNext } = prioritizeResume(matches, projectCheckpoints));
+  if (options.resume) {
+    const currentHistory = rawLoaded.history.filter(c => !c.supersededBy?.length);
+    ({ checkpoints: matches, openNext } = prioritizeResume(matches, currentHistory));
+  }
   const checkpoints = matches.slice(offset, offset + limit).map(c => presentCheckpoint(c, options));
   const worktreeHint = await worktreeSearch;
-  const nextIsOnPage = checkpoints.some(c => c.id === openNext?.id);
 
   return {
     checkpoints,
@@ -633,7 +638,7 @@ async function recallFromWorkspace(
       : activeBrief,
     staleBrief,
     briefRefresh,
-    ...(openNext && offset === 0 && !nextIsOnPage ? { openNext } : {}),
+    ...(openNext && offset === 0 ? { openNext } : {}),
     ...(worktreeHint ? { worktreeHint } : {}),
     ...unreadableResult(rawLoaded.unreadable)
   };

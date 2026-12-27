@@ -36,7 +36,7 @@ function hasDecision(checkpoint: Checkpoint): boolean {
  * Order the matches of a resume recall and keep only the newest next step.
  *
  * `matches` holds the checkpoints in scope. `project` holds every current
- * checkpoint of the project, so the count of newer work includes other briefs.
+ * checkpoint of the project, so the count of newer work ignores the recall filters.
  */
 export function prioritizeResume(matches: Checkpoint[], project: Checkpoint[]): {
   checkpoints: Checkpoint[];
@@ -45,7 +45,7 @@ export function prioritizeResume(matches: Checkpoint[], project: Checkpoint[]): 
   const oldestPriority = Date.now() - PRIORITY_MAX_AGE_MS;
   const recent = matches.filter(c => Date.parse(c.timestamp) >= oldestPriority);
   const nextHolder = findNewest(matches, c => Boolean(c.next) && !c.outsideBrief);
-  const newerCount = nextHolder ? project.filter(c => isNewer(c, nextHolder)).length : 0;
+  const countNewer = (checkpoint: Checkpoint) => project.filter(c => isNewer(c, checkpoint)).length;
 
   const priority = [
     findNewest(matches),
@@ -56,8 +56,10 @@ export function prioritizeResume(matches: Checkpoint[], project: Checkpoint[]): 
   ].filter((c): c is Checkpoint => c !== undefined);
 
   const checkpoints = [...new Set([...priority, ...matches])].map(checkpoint => {
-    if (checkpoint === nextHolder) return { ...checkpoint, newerSinceNext: newerCount };
-    if (!checkpoint.next || checkpoint.outsideBrief) return checkpoint;
+    if (!checkpoint.next) return checkpoint;
+    if (checkpoint === nextHolder || checkpoint.outsideBrief) {
+      return { ...checkpoint, newerSinceNext: countNewer(checkpoint) };
+    }
     const { next: _historical, ...rest } = checkpoint;
     return rest;
   });
@@ -65,7 +67,7 @@ export function prioritizeResume(matches: Checkpoint[], project: Checkpoint[]): 
   return {
     checkpoints,
     ...(nextHolder
-      ? { openNext: { id: nextHolder.id, timestamp: nextHolder.timestamp, next: nextHolder.next!, newerCount } }
+      ? { openNext: { id: nextHolder.id, timestamp: nextHolder.timestamp, next: nextHolder.next!, newerCount: countNewer(nextHolder) } }
       : {})
   };
 }

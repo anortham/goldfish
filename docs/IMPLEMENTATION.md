@@ -277,7 +277,7 @@ The rule was recalibrated three times: aggressive language caused overuse (100+ 
 - Derive `supersededBy` before filtering. Date searches include later replacements when checking the status of older records.
 - For `resume: true`, skip replaced records and use the active brief unless the caller specifies a brief ID.
 - Resume order: the newest checkpoint, the newest checkpoint with a next step, open questions and decisions from the last 14 days, then the rest. The active brief filter never hides the newest checkpoint of the project.
-- Only the newest next step of the scope appears in resume mode. When newer checkpoints exist, its label gives their number. When its checkpoint is not on the page (`limit: 1`), the next step gets its own line.
+- Only the newest next step of the scope appears in resume mode. When newer checkpoints exist in the project, its label gives their number, also when a filter or date window hides them. When the first page does not show its checkpoint (`limit: 1` or the full text budget), the next step gets its own line.
 - A save looks at the last 30 date directories for the newest checkpoint of the same branch, or else of the same brief. If that checkpoint has a next step and nothing supersedes it, the reply names it.
 - Flag actions older than seven days. Preserve complete actions even when the first result exceeds the full text budget.
 - Count matches after filtering, ranking and cross-project deduplication. Apply `offset` before `limit`.
