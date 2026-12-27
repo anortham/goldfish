@@ -22,6 +22,7 @@ import { listRegisteredProjects } from './registry';
 import { searchCheckpoints, explainMatch } from './ranking';
 import { includeNewestCheckpoint, prioritizeResume } from './resume';
 import { resolveWorkspace } from './workspace';
+import { findSiblingWorktreeCheckpoints } from './worktrees';
 
 /**
  * A brief is considered stale once its newest activity is older than this many
@@ -571,6 +572,9 @@ async function recallFromWorkspace(
     };
   }
 
+  const offset = options.offset ?? 0;
+  const worktreeSearch = offset === 0 ? findSiblingWorktreeCheckpoints(workspace) : undefined;
+
   let briefState: {
     activeBrief: Brief | null;
     staleBrief: StaleBriefNotice | null;
@@ -617,8 +621,8 @@ async function recallFromWorkspace(
     : [...scopedCheckpoints].sort((a, b) => compareIsoTimestamps(b.timestamp, a.timestamp));
   let openNext: OpenNext | undefined;
   if (options.resume) ({ checkpoints: matches, openNext } = prioritizeResume(matches, projectCheckpoints));
-  const offset = options.offset ?? 0;
   const checkpoints = matches.slice(offset, offset + limit).map(c => presentCheckpoint(c, options));
+  const worktreeHint = await worktreeSearch;
   const nextIsOnPage = checkpoints.some(c => c.id === openNext?.id);
 
   return {
@@ -630,6 +634,7 @@ async function recallFromWorkspace(
     staleBrief,
     briefRefresh,
     ...(openNext && offset === 0 && !nextIsOnPage ? { openNext } : {}),
+    ...(worktreeHint ? { worktreeHint } : {}),
     ...unreadableResult(rawLoaded.unreadable)
   };
 }

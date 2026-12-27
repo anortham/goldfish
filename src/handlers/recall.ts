@@ -8,7 +8,7 @@ import { formatActorLine } from '../checkpoints.js';
 import { recall as recallFunc, STALE_AFTER_DAYS } from '../recall.js';
 import { getMemoriesDir, resolveWorkspace } from '../workspace.js';
 import { getFishEmoji } from '../emoji.js';
-import type { Brief, BriefRefreshNotice, Checkpoint, RecallArgs, RecallResult, StaleBriefNotice } from '../types.js';
+import type { Brief, BriefRefreshNotice, Checkpoint, RecallArgs, RecallResult, StaleBriefNotice, WorktreeHint } from '../types.js';
 
 /**
  * Char cap for the checkpoints section in full mode (~5k tokens). Full-mode
@@ -208,6 +208,14 @@ function formatUnreadableNotice(paths: string[], workspacePath: string): string 
   return `⚠️ ${paths.length} checkpoint ${files} could not be read: ${shown.join(', ')}${hidden > 0 ? ` and ${hidden} more` : ''}. Fix the front matter, or move files that are not checkpoints.`;
 }
 
+function formatWorktreeHint({ path, count, otherWorktrees }: WorktreeHint): string {
+  const missing = `${count} checkpoint${count === 1 ? '' : 's'} in worktree ${path} ${count === 1 ? 'is' : 'are'} not in this checkout`;
+  const others = otherWorktrees === 0
+    ? ''
+    : otherWorktrees === 1 ? '; 1 other worktree also has some' : `; ${otherWorktrees} other worktrees also have some`;
+  return `${missing}${others}. To read them, pass that path as workspace.`;
+}
+
 type RecallDependency = (args: RecallArgs) => Promise<RecallResult>;
 
 /**
@@ -271,6 +279,10 @@ export async function handleRecall(
 
   if (result.unreadable?.length) {
     lines.push(formatUnreadableNotice(result.unreadable, resolvedPath));
+  }
+
+  if (result.worktreeHint) {
+    lines.push(formatWorktreeHint(result.worktreeHint));
   }
 
   // Active brief section (or stale-brief nudge in its place)

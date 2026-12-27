@@ -137,7 +137,15 @@ export interface OpenNext {
   newerCount: number;
 }
 
+/** A sibling git worktree whose memory store holds checkpoints that this checkout does not have. */
+export interface WorktreeHint {
+  path: string;
+  count: number;
+  otherWorktrees: number;    // Further worktrees with missing checkpoints
+}
+
 export interface RecallResult {
+  worktreeHint?: WorktreeHint;
   briefOnly?: boolean;       // limit 0: checkpoints were not read
   openNext?: OpenNext;       // Resume only: the newest next step, when its checkpoint is not in this page
   unreadable?: string[];     // Paths of checkpoint files that could not be parsed or read

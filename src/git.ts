@@ -14,10 +14,11 @@ export const MAX_GIT_FILES = 30;
 const EXCLUDED_PREFIXES = ['.memories/'];
 
 /** Run one git command asynchronously; null on any failure. */
-async function runGit(args: string[], cwd?: string): Promise<string | null> {
+async function runGit(args: string[], cwd?: string, signal?: AbortSignal): Promise<string | null> {
   try {
     const proc = Bun.spawn(['git', ...args], {
       ...(cwd ? { cwd } : {}),
+      ...(signal ? { signal } : {}),
       stdin: 'ignore',
       stdout: 'pipe',
       stderr: 'ignore'
@@ -158,6 +159,17 @@ export async function getGitIdentity(cwd?: string): Promise<{ name?: string; ema
     return {};
   }
   return parseGitIdentityOutput(configOut);
+}
+
+/** List the paths of all usable worktrees of the repository at `cwd`; empty on any git failure. */
+export async function listWorktreePaths(cwd: string, signal?: AbortSignal): Promise<string[]> {
+  const output = await runGit(['worktree', 'list', '--porcelain'], cwd, signal);
+  if (output === null) return [];
+  return output
+    .split(/\r?\n\r?\n/)
+    .map(entry => entry.split(/\r?\n/))
+    .filter(lines => !lines.some(line => line === 'bare' || /^prunable\b/.test(line)))
+    .flatMap(lines => lines[0]?.startsWith('worktree ') ? [lines[0].slice('worktree '.length)] : []);
 }
 
 /**
