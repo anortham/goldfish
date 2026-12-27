@@ -6,6 +6,8 @@ All notable changes to Goldfish are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [8.6.0] - 2026-12-27
+
 ### Added
 
 - Recall says when a sibling git worktree holds checkpoints that are not in this checkout, and gives its path. Each worktree still has its own store.
