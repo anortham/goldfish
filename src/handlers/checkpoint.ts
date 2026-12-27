@@ -17,6 +17,8 @@ import { assertProjectWorkspace, resolveWorkspace } from '../workspace.js';
  */
 const BRIEF_UPDATE_NUDGE_DAYS = 7;
 
+const OPEN_NEXT_MAX_LENGTH = 120;
+
 /**
  * Coerce a value that may be a JSON string into an array.
  * MCP tool args can arrive as JSON strings instead of parsed arrays.
@@ -75,6 +77,11 @@ async function readDescriptionFile(path: string, workspace: string): Promise<str
     throw new Error(`description_file is empty: ${resolved}`);
   }
   return trimmed;
+}
+
+function shortenLine(text: string): string {
+  const line = text.replace(/\s+/g, ' ').trim();
+  return line.length > OPEN_NEXT_MAX_LENGTH ? `${line.slice(0, OPEN_NEXT_MAX_LENGTH - 1)}…` : line;
 }
 
 /**
@@ -142,7 +149,7 @@ export async function handleCheckpoint(args: CheckpointArgs, observed?: Observed
     workspace: ws
   };
 
-  const { checkpoint, activeBrief } = await saveCheckpointWithMeta(checkpointInput, observed);
+  const { checkpoint, activeBrief, openNext } = await saveCheckpointWithMeta(checkpointInput, observed);
 
   // Build readable markdown response
   const MAX_FILES = 10;
@@ -178,6 +185,12 @@ export async function handleCheckpoint(args: CheckpointArgs, observed?: Observed
   const briefId = checkpoint.briefId ?? checkpoint.planId;
   if (briefId) {
     lines.push(`Brief: ${briefId}`);
+  }
+
+  if (openNext) {
+    lines.push(
+      `Open next step from ${openNext.id}: "${shortenLine(openNext.next)}". If this work finished it, pass supersedes: ["${openNext.id}"] in your next save.`
+    );
   }
 
   // Quality nudges based on checkpoint type

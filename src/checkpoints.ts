@@ -19,6 +19,7 @@ import { registerProject } from './registry';
 import { getActiveBriefResolved } from './briefs';
 import { getLogger } from './logger';
 import { compareIsoTimestamps } from './timestamps';
+import { findOpenNextCheckpoint, type WorkLine } from './open-next';
 
 interface CheckpointDependencies {
   getGitContext: (cwd?: string) => import('./types').GitContext | Promise<import('./types').GitContext>;
@@ -509,6 +510,24 @@ export function parseJsonCheckpoint(content: string): Checkpoint {
 export interface SaveCheckpointResult {
   checkpoint: Checkpoint;
   activeBrief: Brief | null;
+  openNext?: { id: string; next: string };
+}
+
+/** Days of history that a save reads to find an open next step. */
+const OPEN_NEXT_DATE_DIRS = 30;
+
+async function findOpenNext(
+  projectPath: string,
+  line: WorkLine,
+  supersedes: string[]
+): Promise<SaveCheckpointResult['openNext']> {
+  try {
+    const { checkpoints } = await getAllCheckpointsInternal(projectPath, { dateDirs: OPEN_NEXT_DATE_DIRS });
+    const open = findOpenNextCheckpoint(checkpoints, line);
+    return open?.next && !supersedes.includes(open.id) ? { id: open.id, next: open.next } : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -551,6 +570,12 @@ export async function saveCheckpointWithMeta(
       }
     })()
   ]);
+
+  const openNext = await findOpenNext(
+    projectPath,
+    { branch: gitContext.branch, briefId: activeBrief?.id },
+    input.supersedes ?? []
+  );
 
   // Generate deterministic ID
   const id = generateCheckpointId(timestamp, input.description);
@@ -658,7 +683,7 @@ export async function saveCheckpointWithMeta(
     // Silently ignore registration failures — this is best-effort
   }
 
-  return { checkpoint, activeBrief };
+  return { checkpoint, activeBrief, ...(openNext ? { openNext } : {}) };
 }
 
 /**
@@ -863,7 +888,7 @@ export async function getAllCheckpoints(
   limit?: number
 ): Promise<Checkpoint[]> {
   const resolvedProjectPath = await resolveWorkspace(projectPath);
-  const { checkpoints } = await getAllCheckpointsInternal(resolvedProjectPath, limit);
+  const { checkpoints } = await getAllCheckpointsInternal(resolvedProjectPath, limit ? { limit } : {});
   return checkpoints;
 }
 
@@ -889,7 +914,7 @@ export async function getAllCheckpointsWithFingerprintResolved(
 
 async function getAllCheckpointsInternal(
   projectPath: string,
-  limit?: number
+  { limit, dateDirs: maxDateDirs }: { limit?: number; dateDirs?: number } = {}
 ): Promise<FingerprintedCorpus> {
   const memoriesDir = getMemoriesDir(projectPath);
 
@@ -904,7 +929,7 @@ async function getAllCheckpointsInternal(
   }
 
   const datePattern = /^\d{4}-\d{2}-\d{2}$/;
-  const dateDirs = entries.filter(e => datePattern.test(e)).sort().reverse();
+  const dateDirs = entries.filter(e => datePattern.test(e)).sort().reverse().slice(0, maxDateDirs);
 
   const allCheckpoints: Checkpoint[] = [];
   const dayFingerprints: string[] = [];
