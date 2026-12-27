@@ -1582,22 +1582,17 @@ describe('Readable markdown responses', () => {
         expect(text).toMatch(/[🐠🐟🐡🐋🐳🦈] Brief activated: test-plan/);
       });
 
-      it('rejects activating a completed plan', async () => {
-        await saveBrief({
-          id: 'completed-plan',
-          title: 'Completed',
-          content: 'Content',
-          status: 'completed',
-          workspace: TEST_DIR
-        });
+      it('names the brief that save and activate archived and how to reactivate it', async () => {
+        const save = (id: string) => handleBrief({ action: 'save', id, title: id, content: 'Content', workspace: TEST_DIR });
+        expect((await save('first')).content[0]!.text).not.toContain('Archived');
 
-        await expect(
-          handleBrief({
-            action: 'activate',
-            id: 'completed-plan',
-            workspace: TEST_DIR
-          })
-        ).rejects.toThrow(/cannot activate.*completed/i);
+        const saved = (await save('second')).content[0]!.text;
+        expect(saved).toContain('Brief saved: second (active)');
+        expect(saved).toContain('Archived the previous brief: first. To reactivate it: brief({ action: "activate", id: "first" })');
+
+        const activated = (await handleBrief({ action: 'activate', id: 'first', workspace: TEST_DIR })).content[0]!.text;
+        expect(activated).toContain('Brief activated: first');
+        expect(activated).toContain('Archived the previous brief: second');
       });
     });
 

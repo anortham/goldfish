@@ -622,12 +622,87 @@ describe('Active brief management', () => {
     ).rejects.toThrow();
   });
 
-  it('rejects activating a completed brief', async () => {
+  it.each(['completed', 'archived'] as const)('activates a brief with status %s and gives it status active', async (status) => {
+    await updateBrief(TEST_DIR, 'brief-1', { status });
+    const before = await getBrief(TEST_DIR, 'brief-1');
+    await Bun.sleep(2);
+
+    const activation = await setActiveBrief(TEST_DIR, 'brief-1');
+
+    const active = await getActiveBrief(TEST_DIR);
+    expect(activation.archivedBriefId).toBeUndefined();
+    expect(active).toMatchObject({ id: 'brief-1', status: 'active', content: 'Content' });
+    expect(active!.updated > before!.updated).toBe(true);
+  });
+
+  it('archives the previous active brief and leaves other briefs alone', async () => {
+    await saveBrief({ id: 'brief-3', title: 'Third', content: 'Content', workspace: TEST_DIR, activate: false });
+    await setActiveBrief(TEST_DIR, 'brief-1');
+
+    const activation = await setActiveBrief(TEST_DIR, 'brief-2');
+
+    expect(activation.archivedBriefId).toBe('brief-1');
+    expect((await getBrief(TEST_DIR, 'brief-1'))?.status).toBe('archived');
+    expect((await getBrief(TEST_DIR, 'brief-2'))?.status).toBe('active');
+    expect((await getBrief(TEST_DIR, 'brief-3'))?.status).toBe('active');
+  });
+
+  it('archives a previous brief that the legacy .active-plan marker names', async () => {
+    await writeFile(join(TEST_DIR, '.memories', '.active-plan'), 'brief-2', 'utf-8');
+
+    expect((await setActiveBrief(TEST_DIR, 'brief-1')).archivedBriefId).toBe('brief-2');
+    expect((await getBrief(TEST_DIR, 'brief-2'))?.status).toBe('archived');
+  });
+
+  it('keeps the status of a completed previous brief', async () => {
+    await setActiveBrief(TEST_DIR, 'brief-1');
     await updateBrief(TEST_DIR, 'brief-1', { status: 'completed' });
 
-    await expect(
-      setActiveBrief(TEST_DIR, 'brief-1')
-    ).rejects.toThrow(/cannot activate.*completed/i);
+    expect((await setActiveBrief(TEST_DIR, 'brief-2')).archivedBriefId).toBeUndefined();
+    expect((await getBrief(TEST_DIR, 'brief-1'))?.status).toBe('completed');
+  });
+
+  it('activating the active brief again changes nothing', async () => {
+    await setActiveBrief(TEST_DIR, 'brief-1');
+    const before = await getBrief(TEST_DIR, 'brief-1');
+
+    expect((await setActiveBrief(TEST_DIR, 'brief-1')).archivedBriefId).toBeUndefined();
+    expect(await getBrief(TEST_DIR, 'brief-1')).toEqual(before);
+  });
+
+  it('activates a brief when the previous brief is unreadable or missing', async () => {
+    await setActiveBrief(TEST_DIR, 'brief-1');
+    await writeFile(join(getBriefsDir(TEST_DIR), 'brief-1.md'), 'broken', 'utf-8');
+    expect((await setActiveBrief(TEST_DIR, 'brief-2')).archivedBriefId).toBeUndefined();
+
+    await writeFile(join(TEST_DIR, '.memories', '.active-brief'), 'gone', 'utf-8');
+    expect((await setActiveBrief(TEST_DIR, 'brief-2')).archivedBriefId).toBeUndefined();
+    expect((await getActiveBrief(TEST_DIR))?.id).toBe('brief-2');
+  });
+
+  it('concurrent activations leave the selected brief active and archive the others', async () => {
+    const ids = ['brief-1', 'brief-2', 'race-1', 'race-2'];
+    for (const id of ids.slice(2)) {
+      await saveBrief({ id, title: id, content: 'Content', workspace: TEST_DIR, activate: false });
+    }
+    for (let round = 0; round < 5; round++) {
+      await Promise.all(ids.map(id => setActiveBrief(TEST_DIR, id)));
+
+      const selected = await Bun.file(join(TEST_DIR, '.memories', '.active-brief')).text();
+      const briefs = await listBriefs(TEST_DIR);
+      expect(briefs.filter(brief => brief.status === 'active').map(brief => brief.id)).toEqual([selected]);
+    }
+  });
+
+  it('saving an active brief archives the previous one, and activate: false does not', async () => {
+    await setActiveBrief(TEST_DIR, 'brief-1');
+    await saveBrief({ id: 'parked', title: 'Parked', content: 'Content', workspace: TEST_DIR, activate: false });
+    expect((await getBrief(TEST_DIR, 'brief-1'))?.status).toBe('active');
+    expect((await getActiveBrief(TEST_DIR))?.id).toBe('brief-1');
+
+    await saveBrief({ id: 'new', title: 'New', content: 'Content', workspace: TEST_DIR });
+    expect((await getBrief(TEST_DIR, 'brief-1'))?.status).toBe('archived');
+    expect((await getActiveBrief(TEST_DIR))?.id).toBe('new');
   });
 
   it('auto-activates brief when activate flag is true', async () => {
