@@ -23,6 +23,7 @@ All notable changes to Goldfish are documented in this file. The format follows
 - Recall names checkpoint files that it could not read. Before, only the log had this warning.
 - A Markdown file without front matter in a date folder is read as plain text, with the date from its path.
 - `recall` with `limit: 0` says that it did not read checkpoints. Before, it said that no checkpoints were found.
+- On Windows, parallel checkpoint saves no longer fail with `EPERM` while a lock file is being deleted.
 
 ## [8.5.0] - 2026-12-27
 
