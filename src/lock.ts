@@ -17,6 +17,10 @@ const MAX_LOCK_ATTEMPTS = 3000; // 30 seconds total (10ms * 3000)
 // concurrent reader can observe it empty/partial. An unparsable lock younger
 // than this is presumed mid-write and waited on; older ones are corrupt.
 const MALFORMED_LOCK_GRACE_MS = 1000;
+// Windows reports EPERM, not EEXIST, while a released lock file is still being
+// deleted. A directory that is truly read-only gives the same code, so the wait
+// is bounded.
+const MAX_PENDING_DELETION_RETRIES = 100;
 
 const HOST = hostname();
 
@@ -36,6 +40,10 @@ interface LockData {
  */
 export function isLockHeldError(code: unknown): boolean {
   return code === 'EEXIST';
+}
+
+function mayBePendingDeletion(code: unknown): boolean {
+  return process.platform === 'win32' && code === 'EPERM';
 }
 
 /**
@@ -142,7 +150,7 @@ export async function acquireLock(filePath: string): Promise<() => Promise<void>
   const lockData = buildLockData(nonce);
 
   let attempts = 0;
-  let retriedDeletion = false;
+  let pendingDeletionRetries = 0;
 
   while (attempts < MAX_LOCK_ATTEMPTS) {
     try {
@@ -150,9 +158,8 @@ export async function acquireLock(filePath: string): Promise<() => Promise<void>
       await writeFile(lockPath, lockData, { flag: 'wx' });
       return makeRelease(lockPath, nonce);
     } catch (error: any) {
-      // Windows can report EPERM while a previously observed holder finishes unlinking.
-      if (process.platform === 'win32' && error?.code === 'EPERM' && attempts > 0 && !retriedDeletion) {
-        retriedDeletion = true;
+      if (mayBePendingDeletion(error?.code) && pendingDeletionRetries < MAX_PENDING_DELETION_RETRIES) {
+        pendingDeletionRetries++;
         await new Promise(resolve => setTimeout(resolve, LOCK_RETRY_DELAY_MS));
         continue;
       }
@@ -239,12 +246,18 @@ export async function tryAcquireLock(
 
   const maxAttempts = Math.max(1, Math.floor(timeoutMs / LOCK_RETRY_DELAY_MS));
   let attempts = 0;
+  let pendingDeletionRetries = 0;
 
   while (attempts < maxAttempts) {
     try {
       await writeFile(lockPath, lockData, { flag: 'wx' });
       return makeRelease(lockPath, nonce);
     } catch (error: any) {
+      if (mayBePendingDeletion(error?.code) && pendingDeletionRetries < Math.min(maxAttempts, MAX_PENDING_DELETION_RETRIES)) {
+        pendingDeletionRetries++;
+        await new Promise((resolve) => setTimeout(resolve, LOCK_RETRY_DELAY_MS));
+        continue;
+      }
       if (!isLockHeldError(error?.code)) {
         throw error; // Real filesystem error (permissions, read-only FS, ...)
       }

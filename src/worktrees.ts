@@ -7,7 +7,7 @@
  */
 
 import { readdir, realpath, stat } from 'fs/promises';
-import { join } from 'path';
+import { join, normalize } from 'path';
 import { listWorktreePaths } from './git';
 import type { WorktreeHint } from './types';
 import { getMemoriesDir, resolveWorkspace } from './workspace';
@@ -55,7 +55,7 @@ async function findMissing(
 
 async function resolveSibling(path: string, currentRealPath: string): Promise<string[]> {
   try {
-    const sibling = await resolveWorkspace(path);
+    const sibling = normalize(await resolveWorkspace(path));
     return await realpath(sibling) === currentRealPath ? [] : [sibling];
   } catch {
     return [];
