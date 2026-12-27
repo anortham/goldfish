@@ -93,6 +93,7 @@ test('invalid offsets fail instead of silently repeating the first page', async 
 
 test('date windows skip older paths and include replacements after the window', async () => {
   const old = await saveCheckpoint({ workspace, description: 'Before' });
+  await Bun.sleep(2);
   const replacement = await saveCheckpoint({ workspace, description: 'After', supersedes: [old.id] });
   await writeFile(join(workspace, '.memories', '2001-01-01'), 'unrelated file');
   const result = await recall({ workspace, from: old.timestamp, to: old.timestamp });
