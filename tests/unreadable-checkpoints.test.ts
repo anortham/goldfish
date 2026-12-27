@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
+import * as fsPromises from 'node:fs/promises';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -103,4 +104,24 @@ test('files that are not safe to read as plain text are listed as unreadable', a
   const { checkpoints, unreadable } = await recall({ workspace });
   expect(checkpoints).toEqual([]);
   expect(unreadable).toHaveLength(5);
+});
+
+test('search finds a checkpoint again after a temporary read failure', async () => {
+  await writeMemory('2026-01-05', 'aaaa.md', 'zebra one');
+  await writeMemory('2026-01-05', 'bbbb.md', 'zebra two');
+  const readFile = fsPromises.readFile;
+  const failingRead = spyOn(fsPromises, 'readFile').mockImplementation(((path: string, ...rest: any[]) =>
+    String(path).endsWith('bbbb.md')
+      ? Promise.reject(Object.assign(new Error('too many open files'), { code: 'EMFILE' }))
+      : (readFile as any)(path, ...rest)) as typeof readFile);
+  try {
+    const failed = await recall({ workspace, search: 'zebra' });
+    expect(failed.checkpoints).toHaveLength(1);
+    expect(failed.unreadable).toHaveLength(1);
+  } finally {
+    failingRead.mockRestore();
+  }
+  const recovered = await recall({ workspace, search: 'zebra' });
+  expect(recovered.checkpoints).toHaveLength(2);
+  expect(recovered.unreadable).toBeUndefined();
 });

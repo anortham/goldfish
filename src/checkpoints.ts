@@ -797,7 +797,7 @@ async function loadDay(projectPath: string, date: string): Promise<Fingerprinted
 
   const previousFiles = cached?.files;
   const nextFiles = new Map<string, CachedFileEntry>();
-  let readFailed = false;
+  const failedReads: string[] = [];
 
   const parsedEntries = await Promise.all(fileFingerprints.map(async ({ file, fingerprint: fileFp }): Promise<Checkpoint | null> => {
     const reused = previousFiles?.get(file);
@@ -812,7 +812,7 @@ async function loadDay(projectPath: string, date: string): Promise<Fingerprinted
     try {
       content = await readFile(filePath, 'utf-8');
     } catch (error: any) {
-      readFailed = true;
+      failedReads.push(file);
       if (error.code !== 'ENOENT') nextFiles.set(file, { fingerprint: '', checkpoint: null });
       return null;
     }
@@ -840,9 +840,10 @@ async function loadDay(projectPath: string, date: string): Promise<Fingerprinted
     .map(file => join(dateDir, file));
 
   // A failed read can succeed on the next try without any change to the file.
-  if (readFailed) {
+  // The fingerprint names the failed files so that an incomplete search index is not reused.
+  if (failedReads.length > 0) {
     dayCache.delete(dateDir);
-    return { fingerprint, checkpoints, unreadable };
+    return { fingerprint: `${fingerprint}|unread:${failedReads.sort().join('|')}`, checkpoints, unreadable };
   }
 
   if (!dayCache.has(dateDir) && dayCache.size >= DAY_CACHE_MAX_ENTRIES) {
