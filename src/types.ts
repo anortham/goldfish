@@ -140,6 +140,7 @@ export interface OpenNext {
 export interface RecallResult {
   briefOnly?: boolean;       // limit 0: checkpoints were not read
   openNext?: OpenNext;       // Resume only: the newest next step, when its checkpoint is not in this page
+  unreadable?: string[];     // Paths of checkpoint files that could not be parsed or read
   total?: number;
   checkpoints: Checkpoint[];
   activeBrief?: Brief | null;

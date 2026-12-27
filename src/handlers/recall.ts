@@ -17,6 +17,8 @@ import type { Brief, BriefRefreshNotice, Checkpoint, RecallArgs, RecallResult, S
  */
 const FULL_MODE_CHAR_BUDGET = 20_000;
 
+const MAX_UNREADABLE_PATHS = 3;
+
 /**
  * Safely convert a value to an array for display.
  * Stored data may have arrays serialized as JSON strings.
@@ -199,6 +201,13 @@ function formatStaleBriefNotice(notice: StaleBriefNotice): string {
   return `⚠️ Active brief "${notice.title}" untouched ${age} (ID: ${notice.id}) — complete or archive it, or update it if it's still the direction.${gist}`;
 }
 
+function formatUnreadableNotice(paths: string[], workspacePath: string): string {
+  const shown = paths.slice(0, MAX_UNREADABLE_PATHS).map(path => formatCheckpointFilePath(path, workspacePath));
+  const hidden = paths.length - shown.length;
+  const files = paths.length === 1 ? 'file' : 'files';
+  return `⚠️ ${paths.length} checkpoint ${files} could not be read: ${shown.join(', ')}${hidden > 0 ? ` and ${hidden} more` : ''}. Fix the front matter, or move files that are not checkpoints.`;
+}
+
 type RecallDependency = (args: RecallArgs) => Promise<RecallResult>;
 
 /**
@@ -258,6 +267,10 @@ export async function handleRecall(
   }
   if (memoriesDir) {
     lines.push(`Memories: ${memoriesDir} (${memoriesExists ? 'found' : 'not found'})`);
+  }
+
+  if (result.unreadable?.length) {
+    lines.push(formatUnreadableNotice(result.unreadable, resolvedPath));
   }
 
   // Active brief section (or stale-brief nudge in its place)

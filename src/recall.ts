@@ -9,7 +9,7 @@ import { basename, dirname } from 'path';
 import type { Brief, BriefRefreshNotice, Checkpoint, OpenNext, RecallInput, RecallOptions, RecallResult, RegisteredProject, StaleBriefNotice, WorkspaceSummary } from './types';
 import {
   filterByDateRange,
-  getCheckpointsForDateRangeResolved,
+  loadDateRangeResolved,
   getAllCheckpointsWithFingerprintResolved,
   findLatestCheckpointTimestampForBriefResolved,
   hasValidCalendarDate
@@ -485,24 +485,28 @@ function hasDateParams(options: RecallOptions): boolean {
 
 async function loadRawWorkspaceCheckpoints(workspace: string, options: RecallOptions) {
   let checkpoints: Checkpoint[];
+  let unreadable: string[];
   let fingerprint = '';
   if (hasDateParams(options)) {
     const { from, to } = getDateRange(options);
     // Later checkpoints can replace an in-range decision even after the requested end date.
-    const history = await getCheckpointsForDateRangeResolved(workspace, from, '9999-12-31');
-    checkpoints = filterByDateRange(annotateSuperseded(history), from, to);
+    const history = await loadDateRangeResolved(workspace, from, '9999-12-31');
+    checkpoints = filterByDateRange(annotateSuperseded(history.checkpoints), from, to);
+    const lastDay = new Date(to).toISOString().slice(0, 10);
+    unreadable = history.unreadable.filter(path => basename(dirname(path)) <= lastDay);
   } else {
     const corpus = await getAllCheckpointsWithFingerprintResolved(workspace);
     checkpoints = annotateSuperseded(corpus.checkpoints);
     fingerprint = corpus.fingerprint;
+    unreadable = corpus.unreadable;
   }
-  return { checkpoints, fingerprint };
+  return { checkpoints, fingerprint, unreadable };
 }
 
 async function loadWorkspaceCheckpoints(workspace: string, options: RecallOptions) {
-  const { checkpoints: raw, fingerprint } = await loadRawWorkspaceCheckpoints(workspace, options);
+  const { checkpoints: raw, ...corpus } = await loadRawWorkspaceCheckpoints(workspace, options);
   const filtered = options.resume ? raw.filter(c => !c.supersededBy?.length) : raw;
-  return { checkpoints: applyStructuredFilters(filtered, options), fingerprint };
+  return { checkpoints: applyStructuredFilters(filtered, options), ...corpus };
 }
 
 function presentCheckpoint(checkpoint: Checkpoint, options: RecallOptions): Checkpoint {
@@ -572,7 +576,7 @@ async function recallFromWorkspace(
     staleBrief: StaleBriefNotice | null;
     briefRefresh: BriefRefreshNotice | null;
   };
-  let rawLoaded: { checkpoints: Checkpoint[]; fingerprint: string };
+  let rawLoaded: Awaited<ReturnType<typeof loadRawWorkspaceCheckpoints>>;
 
   if (!hasDateParams(options)) {
     // Full corpus is being loaded anyway: read active brief and corpus in parallel,
@@ -625,8 +629,13 @@ async function recallFromWorkspace(
       : activeBrief,
     staleBrief,
     briefRefresh,
-    ...(openNext && offset === 0 && !nextIsOnPage ? { openNext } : {})
+    ...(openNext && offset === 0 && !nextIsOnPage ? { openNext } : {}),
+    ...unreadableResult(rawLoaded.unreadable)
   };
+}
+
+function unreadableResult(unreadable: string[]): Pick<RecallResult, 'unreadable'> {
+  return unreadable.length > 0 ? { unreadable: [...unreadable].sort() } : {};
 }
 
 interface ProjectCheckpoints {
@@ -709,6 +718,8 @@ export async function recall(options: RecallInput = {}): Promise<RecallResult> {
       ...await loadWorkspaceCheckpoints(resolvedProjectPath, normalizedOptions)
     };
   }));
+
+  const unreadable = unreadableResult(loadedProjects.flatMap(loaded => loaded.unreadable));
 
   if (normalizedOptions.search) {
     // The index is reusable only when it covers every checkpoint of every
@@ -797,7 +808,8 @@ export async function recall(options: RecallInput = {}): Promise<RecallResult> {
             workspace: original.workspace
           }, normalizedOptions);
         }),
-      workspaces: workspaceSummaries
+      workspaces: workspaceSummaries,
+      ...unreadable
     };
   }
 
@@ -818,6 +830,7 @@ export async function recall(options: RecallInput = {}): Promise<RecallResult> {
   return {
     total: workspaces.reduce((sum, ws) => sum + ws.checkpointCount, 0),
     checkpoints: allCheckpoints.slice(offset, offset + globalLimit).map(c => presentCheckpoint(c, normalizedOptions)),
-    workspaces
+    workspaces,
+    ...unreadable
   };
 }
