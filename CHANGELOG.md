@@ -6,6 +6,25 @@ All notable changes to Goldfish are documented in this file. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Recall says when a sibling git worktree holds checkpoints that are not in this checkout, and gives its path. Each worktree still has its own store.
+- When you save a checkpoint, the reply names the open next step on the same branch or brief. Pass its ID in `supersedes` when the work is finished.
+
+### Changed
+
+- `recall` with `resume: true` shows the newest checkpoint first, then the newest next step. If newer checkpoints exist, the next step gets a label with their number. Decisions and open questions older than 14 days get no priority.
+- When a brief becomes active, Goldfish archives the brief that was active before. The reply gives its ID and how to reactivate it.
+- You can activate a completed or archived brief. Its status becomes active.
+- The session text tells agents to save project decisions and verdicts even when no file changed, and to update the brief when a project is dropped.
+
+### Fixed
+
+- Recall names checkpoint files that it could not read. Before, only the log had this warning.
+- A Markdown file without front matter in a date folder is read as plain text, with the date from its path.
+- `recall` with `limit: 0` says that it did not read checkpoints. Before, it said that no checkpoints were found.
+- On Windows, parallel checkpoint saves no longer fail with `EPERM` while a lock file is being deleted.
+
 ## [8.5.0] - 2026-12-27
 
 ### Changed

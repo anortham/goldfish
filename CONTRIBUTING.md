@@ -157,6 +157,9 @@ Skill changes also have model-graded evals in `evals/` (`claude plugin eval .`).
 | `src/checkpoints.ts` | Checkpoint storage/retrieval | `tests/checkpoints.test.ts` |
 | `src/briefs.ts` | Brief storage and activation | `tests/briefs.test.ts` |
 | `src/recall.ts` | Recall aggregation across date ranges and workspaces | `tests/recall.test.ts` |
+| `src/resume.ts` | Checkpoint order for `resume: true` | `tests/handoff-recall.test.ts` |
+| `src/worktrees.ts` | Hint about checkpoints in sibling worktrees | `tests/worktree-hint.test.ts` |
+| `src/open-next.ts` | Open next step named after a save | `tests/open-next.test.ts` |
 | `src/ranking.ts` | Orama BM25 search ranking | `tests/ranking.test.ts` |
 | `src/digests.ts` | Compact retrieval/search digests | `tests/digests.test.ts` |
 | `src/file-io.ts` | Atomic write helpers | `tests/file-io.test.ts` |

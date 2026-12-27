@@ -18,6 +18,8 @@ export interface Checkpoint {
   supersedes?: string[];
   supersededBy?: string[]; // Derived during recall
   next?: string;          // Follow-up action or open question
+  newerSinceNext?: number; // Derived for resume: checkpoints newer than this next step
+  outsideBrief?: boolean;  // Derived for resume: newest checkpoint, but not part of the active brief
   confidence?: number;    // Confidence score (1-5)
   unknowns?: string[];
   tags?: string[];
@@ -127,7 +129,26 @@ export interface BriefRefreshNotice {
   daysSinceUpdated: number;
 }
 
+/** The newest next step in a store, with the amount of newer work recorded after it. */
+export interface OpenNext {
+  id: string;
+  timestamp: string;
+  next: string;
+  newerCount: number;
+}
+
+/** A sibling git worktree whose memory store holds checkpoints that this checkout does not have. */
+export interface WorktreeHint {
+  path: string;
+  count: number;
+  otherWorktrees: number;    // Further worktrees with missing checkpoints
+}
+
 export interface RecallResult {
+  worktreeHint?: WorktreeHint;
+  briefOnly?: boolean;       // limit 0: checkpoints were not read
+  openNext?: OpenNext;       // Resume only, first page: the newest next step
+  unreadable?: string[];     // Paths of checkpoint files that could not be parsed or read
   total?: number;
   checkpoints: Checkpoint[];
   activeBrief?: Brief | null;

@@ -203,9 +203,9 @@ Examples:
       description: `Keep the durable strategic context for a project: goals, constraints, and what matters now. A brief appears at the top of recall results. It is NOT an execution plan, so do not copy harness plans into it.
 
 Actions (get, update, and complete use the active brief when no id is given):
-- save: Create a brief. With status active (the default), it becomes the one active brief unless you pass activate: false.
+- save: Create a brief. With status active (the default), it becomes the one active brief, and the previous one is archived, unless you pass activate: false.
 - get, list: Read one brief, or all (filter by status).
-- activate: Make a brief the active one.
+- activate: Make a brief the active one. The previous one is archived.
 - update: Change title, content, status, or tags.
 - complete: Mark the brief as done.
 - delete: Remove a brief; requires an id.`,

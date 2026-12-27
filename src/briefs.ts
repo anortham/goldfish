@@ -220,6 +220,11 @@ function validateBriefId(id: string): void {
  * Save a new brief.
  */
 export async function saveBrief(input: BriefInput): Promise<Brief> {
+  return (await saveBriefWithActivation(input)).brief;
+}
+
+/** Save a new brief and report the brief that it replaced as the active one. */
+export async function saveBriefWithActivation(input: BriefInput): Promise<{ brief: Brief } & BriefActivation> {
   const projectPath = await resolveWorkspace(input.workspace);
   await ensureMemoriesDir(projectPath);
 
@@ -252,10 +257,10 @@ export async function saveBrief(input: BriefInput): Promise<Brief> {
   });
 
   if (brief.status === 'active' && input.activate !== false) {
-    await setActiveBrief(projectPath, id);
+    return { brief, ...await setActiveBrief(projectPath, id) };
   }
 
-  return brief;
+  return { brief };
 }
 
 /**
@@ -335,25 +340,72 @@ export async function getActiveBrief(projectPath: string): Promise<Brief | null>
   return getActiveBriefResolved(resolvedProjectPath);
 }
 
+/** Which brief lost its place when another brief became active. */
+export interface BriefActivation {
+  archivedBriefId?: string;
+}
+
 /**
- * Set the active brief for a workspace.
+ * Make a brief the active one, whatever its status was, and archive the brief
+ * that was active before.
+ *
+ * Lock order is brief file, then active marker, the same as deleteBrief. The
+ * previous brief is archived after both locks are released, because holding
+ * two brief locks could deadlock with an activation in the other direction.
  */
-export async function setActiveBrief(projectPath: string, briefId: string): Promise<void> {
+export async function setActiveBrief(projectPath: string, briefId: string): Promise<BriefActivation> {
   const resolvedProjectPath = await resolveWorkspace(projectPath);
   validateBriefId(briefId);
 
-  const brief = (await getStoredBrief(resolvedProjectPath, briefId))?.brief ?? null;
-  if (!brief) {
+  const stored = await getStoredBrief(resolvedProjectPath, briefId);
+  if (!stored) {
     throw new Error(`Brief '${briefId}' does not exist`);
-  }
-  if (brief.status !== 'active') {
-    throw new Error(`Cannot activate brief '${briefId}' with status '${brief.status}'`);
   }
 
   const activeBriefPath = getActiveBriefPath(resolvedProjectPath);
-  await withLock(activeBriefPath, async () => {
-    await atomicWriteFile(activeBriefPath, briefId);
+  let previousId: string | null = null;
+  await withLock(stored.path, async () => {
+    const current = await getStoredBrief(resolvedProjectPath, briefId);
+    if (!current) {
+      throw new Error(`Brief '${briefId}' does not exist`);
+    }
+    if (current.brief.status !== 'active') {
+      await writeBriefStatus(current, 'active');
+    }
+    await withLock(activeBriefPath, async () => {
+      previousId = await resolveActiveBriefId(resolvedProjectPath);
+      await atomicWriteFile(activeBriefPath, briefId);
+    });
   });
+
+  if (previousId === null || previousId === briefId) return {};
+  return await archiveReplacedBrief(resolvedProjectPath, previousId) ? { archivedBriefId: previousId } : {};
+}
+
+async function writeBriefStatus(stored: StoredBrief, status: Brief['status']): Promise<void> {
+  await atomicWriteFile(
+    stored.path,
+    formatBriefFile({ ...stored.brief, status, updated: new Date().toISOString() })
+  );
+}
+
+/** Archive a replaced brief unless it changed, disappeared, or became active again. */
+async function archiveReplacedBrief(projectPath: string, id: string): Promise<boolean> {
+  try {
+    const stored = await getStoredBrief(projectPath, id);
+    if (!stored) return false;
+
+    return await withLock(stored.path, async () => {
+      const current = await getStoredBrief(projectPath, id);
+      if (current?.brief.status !== 'active') return false;
+      if (await resolveActiveBriefId(projectPath) === id) return false;
+      await writeBriefStatus(current, 'archived');
+      return true;
+    });
+  } catch (error: any) {
+    getLogger().warn(`could not archive replaced brief '${id}': ${error?.message ?? 'unknown error'}`);
+    return false;
+  }
 }
 
 /**

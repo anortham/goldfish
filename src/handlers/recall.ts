@@ -8,7 +8,7 @@ import { formatActorLine } from '../checkpoints.js';
 import { recall as recallFunc, STALE_AFTER_DAYS } from '../recall.js';
 import { getMemoriesDir, resolveWorkspace } from '../workspace.js';
 import { getFishEmoji } from '../emoji.js';
-import type { Brief, BriefRefreshNotice, Checkpoint, RecallArgs, RecallResult, StaleBriefNotice } from '../types.js';
+import type { Brief, BriefRefreshNotice, Checkpoint, RecallArgs, RecallResult, StaleBriefNotice, WorktreeHint } from '../types.js';
 
 /**
  * Char cap for the checkpoints section in full mode (~5k tokens). Full-mode
@@ -16,6 +16,8 @@ import type { Brief, BriefRefreshNotice, Checkpoint, RecallArgs, RecallResult, S
  * put tens of thousands of tokens into one tool response.
  */
 const FULL_MODE_CHAR_BUDGET = 20_000;
+
+const MAX_UNREADABLE_PATHS = 3;
 
 /**
  * Safely convert a value to an array for display.
@@ -52,6 +54,16 @@ function formatCheckpointFilePath(filePath: string, workspacePath?: string): str
   return filePath.replace(/\\/g, '/');
 }
 
+function nextStepLabel(step: { timestamp: string; newerSinceNext?: number; outsideBrief?: boolean }): string {
+  const newer = step.newerSinceNext ?? 0;
+  if (newer > 0) {
+    return `Earlier next step (${newer} newer checkpoint${newer === 1 ? '' : 's'} since this next step, verify first)`;
+  }
+  const stale = Date.now() - Date.parse(step.timestamp) > STALE_AFTER_DAYS * 86_400_000;
+  if (stale) return 'Stale next step (verify first)';
+  return step.outsideBrief ? 'Next (outside the active brief)' : 'Next';
+}
+
 /**
  * Format a single checkpoint as a markdown section
  */
@@ -73,8 +85,7 @@ function formatCheckpoint(
   if (checkpoint.supersedes?.length) lines.push(`Supersedes: ${checkpoint.supersedes.join(', ')}`);
   if (checkpoint.match) lines.push(`Match (${checkpoint.match.field}): ${checkpoint.match.passage}`);
   if (checkpoint.next) {
-    const stale = Date.now() - Date.parse(checkpoint.timestamp) > STALE_AFTER_DAYS * 86_400_000;
-    const label = checkpoint.supersededBy?.length ? 'Historical next' : stale ? 'Stale next step (verify first)' : 'Next';
+    const label = checkpoint.supersededBy?.length ? 'Historical next' : nextStepLabel(checkpoint);
     lines.push(`${label}: ${checkpoint.next}`);
   }
 
@@ -190,6 +201,21 @@ function formatStaleBriefNotice(notice: StaleBriefNotice): string {
   return `⚠️ Active brief "${notice.title}" untouched ${age} (ID: ${notice.id}) — complete or archive it, or update it if it's still the direction.${gist}`;
 }
 
+function formatUnreadableNotice(paths: string[], workspacePath: string): string {
+  const shown = paths.slice(0, MAX_UNREADABLE_PATHS).map(path => formatCheckpointFilePath(path, workspacePath));
+  const hidden = paths.length - shown.length;
+  const files = paths.length === 1 ? 'file' : 'files';
+  return `⚠️ ${paths.length} checkpoint ${files} could not be read: ${shown.join(', ')}${hidden > 0 ? ` and ${hidden} more` : ''}. Fix the front matter, or move files that are not checkpoints.`;
+}
+
+function formatWorktreeHint({ path, count, otherWorktrees }: WorktreeHint): string {
+  const missing = `${count} checkpoint${count === 1 ? '' : 's'} in worktree ${path} ${count === 1 ? 'is' : 'are'} not in this checkout`;
+  const others = otherWorktrees === 0
+    ? ''
+    : otherWorktrees === 1 ? '; 1 other worktree also has some' : `; ${otherWorktrees} other worktrees also have some`;
+  return `${missing}${others}. To read them, pass that path as workspace.`;
+}
+
 type RecallDependency = (args: RecallArgs) => Promise<RecallResult>;
 
 /**
@@ -232,7 +258,10 @@ export async function handleRecall(
   const lines: string[] = [];
 
   // Header line
-  if (count === 0) {
+  if (result.briefOnly) {
+    const noBriefText = args.workspace === 'all' ? ', cross-project recall has no brief' : ', no active brief';
+    lines.push(`${fish} Checkpoints not read (limit 0)${briefText || noBriefText}`);
+  } else if (count === 0) {
     lines.push(`${fish} No checkpoints found${briefText}`);
   } else {
     lines.push(`${fish} Recalled ${count} checkpoint${count === 1 ? '' : 's'}${briefText}`);
@@ -246,6 +275,14 @@ export async function handleRecall(
   }
   if (memoriesDir) {
     lines.push(`Memories: ${memoriesDir} (${memoriesExists ? 'found' : 'not found'})`);
+  }
+
+  if (result.unreadable?.length) {
+    lines.push(formatUnreadableNotice(result.unreadable, resolvedPath));
+  }
+
+  if (result.worktreeHint) {
+    lines.push(formatWorktreeHint(result.worktreeHint));
   }
 
   // Active brief section (or stale-brief nudge in its place)
@@ -302,9 +339,14 @@ export async function handleRecall(
       shown += 1;
     }
   }
+  const { openNext } = result;
+  if (openNext && !result.checkpoints.slice(0, shown).some(c => c.id === openNext.id)) {
+    const { id, timestamp, next, newerCount } = openNext;
+    lines.push(`${nextStepLabel({ timestamp, newerSinceNext: newerCount })}, from ${id}: ${next}`);
+  }
   const offset = args.offset ?? 0;
   const total = result.total ?? count;
-  if (shown < total || offset > 0) {
+  if (!result.briefOnly && (shown < total || offset > 0)) {
     const more = offset + shown < total ? `. Continue with offset: ${offset + shown}` : '';
     lines.push(`(${shown < count ? 'output truncated: ' : ''}showing ${shown} of ${total} checkpoints${more})`);
   }

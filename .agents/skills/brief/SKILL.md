@@ -57,9 +57,10 @@ brief({
 - Save a brief when a direction needs to survive session boundaries.
 - Update it when goals, constraints, or success criteria change.
 - Complete it when the direction has landed (only when supported by evidence).
+- Update or archive it when the user drops the project or changes direction.
 - Archive it when it has been superseded.
 
-Only one brief should be active per workspace.
+Only one brief is active per workspace. When you save or activate a brief, Goldfish archives the previous active one and names it in the reply. Tell the user if that brief still matters. `brief({ action: "activate", workspace: "/absolute/path/to/project", id: "stripe-billing-migration" })` makes an archived or completed brief active again. Pass `activate: false` to save a brief for later.
 
 ## Retrieval
 

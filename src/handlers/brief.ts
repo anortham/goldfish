@@ -3,7 +3,7 @@
  */
 
 import {
-  saveBrief,
+  saveBriefWithActivation,
   getBrief,
   getActiveBrief,
   listBriefs,
@@ -50,6 +50,12 @@ function formatBriefList(briefs: Brief[]): string {
   return lines.join('\n');
 }
 
+function formatArchivedBrief(id: string | undefined): string {
+  return id
+    ? `\nArchived the previous brief: ${id}. To reactivate it: brief({ action: "activate", id: "${id}" })`
+    : '';
+}
+
 function textResponse(text: string) {
   return {
     content: [{ type: 'text' as const, text }]
@@ -80,7 +86,7 @@ export async function handleBrief(args: BriefArgs) {
         throw new Error('Title and content are required for save action');
       }
 
-      const brief = await saveBrief({
+      const { brief, archivedBriefId } = await saveBriefWithActivation({
         title,
         content,
         workspace,
@@ -91,7 +97,7 @@ export async function handleBrief(args: BriefArgs) {
       });
 
       const statusText = shouldActivate && brief.status === 'active' ? ' (active)' : '';
-      return textResponse(`${fish} Brief saved: ${brief.id}${statusText}`);
+      return textResponse(`${fish} Brief saved: ${brief.id}${statusText}${formatArchivedBrief(archivedBriefId)}`);
     }
 
     case 'get': {
@@ -126,8 +132,8 @@ export async function handleBrief(args: BriefArgs) {
       const id = args.id || args.briefId || args.brief_id;
       if (!id) throw new Error('Brief ID is required for activate action');
 
-      await setActiveBrief(workspace, id);
-      return textResponse(`${fish} Brief activated: ${id}`);
+      const { archivedBriefId } = await setActiveBrief(workspace, id);
+      return textResponse(`${fish} Brief activated: ${id}${formatArchivedBrief(archivedBriefId)}`);
     }
 
     case 'update': {

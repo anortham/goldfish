@@ -6,10 +6,10 @@
  */
 
 import { basename, dirname } from 'path';
-import type { Brief, BriefRefreshNotice, Checkpoint, RecallInput, RecallOptions, RecallResult, RegisteredProject, StaleBriefNotice, WorkspaceSummary } from './types';
+import type { Brief, BriefRefreshNotice, Checkpoint, OpenNext, RecallInput, RecallOptions, RecallResult, RegisteredProject, StaleBriefNotice, WorkspaceSummary } from './types';
 import {
   filterByDateRange,
-  getCheckpointsForDateRangeResolved,
+  loadDateRangeResolved,
   getAllCheckpointsWithFingerprintResolved,
   findLatestCheckpointTimestampForBriefResolved,
   hasValidCalendarDate
@@ -20,7 +20,9 @@ import { buildCompactSearchDescription } from './digests';
 import { getActiveBriefResolved } from './briefs';
 import { listRegisteredProjects } from './registry';
 import { searchCheckpoints, explainMatch } from './ranking';
+import { includeNewestCheckpoint, prioritizeResume } from './resume';
 import { resolveWorkspace } from './workspace';
+import { findSiblingWorktreeCheckpoints } from './worktrees';
 
 /**
  * A brief is considered stale once its newest activity is older than this many
@@ -484,41 +486,31 @@ function hasDateParams(options: RecallOptions): boolean {
 
 async function loadRawWorkspaceCheckpoints(workspace: string, options: RecallOptions) {
   let checkpoints: Checkpoint[];
+  let history: Checkpoint[];
+  let unreadable: string[];
   let fingerprint = '';
   if (hasDateParams(options)) {
     const { from, to } = getDateRange(options);
     // Later checkpoints can replace an in-range decision even after the requested end date.
-    const history = await getCheckpointsForDateRangeResolved(workspace, from, '9999-12-31');
-    checkpoints = filterByDateRange(annotateSuperseded(history), from, to);
+    const corpus = await loadDateRangeResolved(workspace, from, '9999-12-31');
+    history = annotateSuperseded(corpus.checkpoints);
+    checkpoints = filterByDateRange(history, from, to);
+    const lastDay = new Date(to).toISOString().slice(0, 10);
+    unreadable = corpus.unreadable.filter(path => basename(dirname(path)) <= lastDay);
   } else {
     const corpus = await getAllCheckpointsWithFingerprintResolved(workspace);
-    checkpoints = annotateSuperseded(corpus.checkpoints);
+    history = annotateSuperseded(corpus.checkpoints);
+    checkpoints = history;
     fingerprint = corpus.fingerprint;
+    unreadable = corpus.unreadable;
   }
-  return { checkpoints, fingerprint };
+  return { checkpoints, history, fingerprint, unreadable };
 }
 
 async function loadWorkspaceCheckpoints(workspace: string, options: RecallOptions) {
-  const { checkpoints: raw, fingerprint } = await loadRawWorkspaceCheckpoints(workspace, options);
+  const { checkpoints: raw, ...corpus } = await loadRawWorkspaceCheckpoints(workspace, options);
   const filtered = options.resume ? raw.filter(c => !c.supersededBy?.length) : raw;
-  return { checkpoints: applyStructuredFilters(filtered, options), fingerprint };
-}
-
-function prioritizeHandoff(checkpoints: Checkpoint[]): Checkpoint[] {
-  const priority = new Set<Checkpoint>();
-  const byDate = [...checkpoints].sort((a, b) => compareIsoTimestamps(b.timestamp, a.timestamp));
-  const next = byDate.find(c => c.next);
-  const questions = byDate.find(c => c.unknowns?.length);
-  const decision = byDate.find(c => c.decision || c.type === 'decision');
-  for (const item of [next, questions, decision]) if (item) priority.add(item);
-  for (const item of checkpoints) {
-    if (item.unknowns?.length || item.decision || item.type === 'decision') priority.add(item);
-  }
-  return [...new Set([...priority, ...checkpoints])].map(c => {
-    if (c === next || !c.next) return c;
-    const { next: ignored, ...historical } = c;
-    return historical;
-  });
+  return { checkpoints: applyStructuredFilters(filtered, options), ...corpus };
 }
 
 function presentCheckpoint(checkpoint: Checkpoint, options: RecallOptions): Checkpoint {
@@ -575,6 +567,7 @@ async function recallFromWorkspace(
   if (limit === 0) {
     const { activeBrief, staleBrief, briefRefresh } = await resolveActiveBrief(workspace);
     return {
+      briefOnly: true,
       checkpoints: [],
       activeBrief,
       staleBrief,
@@ -582,12 +575,15 @@ async function recallFromWorkspace(
     };
   }
 
+  const offset = options.offset ?? 0;
+  const worktreeSearch = offset === 0 ? findSiblingWorktreeCheckpoints(workspace) : undefined;
+
   let briefState: {
     activeBrief: Brief | null;
     staleBrief: StaleBriefNotice | null;
     briefRefresh: BriefRefreshNotice | null;
   };
-  let rawLoaded: { checkpoints: Checkpoint[]; fingerprint: string };
+  let rawLoaded: Awaited<ReturnType<typeof loadRawWorkspaceCheckpoints>>;
 
   if (!hasDateParams(options)) {
     // Full corpus is being loaded anyway: read active brief and corpus in parallel,
@@ -609,36 +605,47 @@ async function recallFromWorkspace(
   }
 
   const { activeBrief, staleBrief, briefRefresh } = briefState;
-  const scope = options.resume && activeBrief && !options.briefId
-    ? { ...options, briefId: activeBrief.id }
-    : options;
-  const scopedCheckpoints = applyStructuredFilters(
+  const resumeBriefId = options.resume && !options.briefId ? activeBrief?.id : undefined;
+  const projectCheckpoints = applyStructuredFilters(
     options.resume ? rawLoaded.checkpoints.filter(c => !c.supersededBy?.length) : rawLoaded.checkpoints,
-    scope
+    options
   );
+  let scopedCheckpoints = resumeBriefId
+    ? applyStructuredFilters(projectCheckpoints, { briefId: resumeBriefId })
+    : projectCheckpoints;
+  if (resumeBriefId && !options.search) {
+    scopedCheckpoints = includeNewestCheckpoint(scopedCheckpoints, projectCheckpoints);
+  }
   const cacheKey = !hasDateParams(options) && !hasStructuredFilter(options) && !options.resume
     ? { scope: workspace, fingerprint: rawLoaded.fingerprint }
     : undefined;
   let matches = options.search
     ? await searchCheckpoints(options.search, scopedCheckpoints, cacheKey)
-    : scopedCheckpoints.sort((a, b) => compareIsoTimestamps(b.timestamp, a.timestamp));
-  if (options.resume) matches = prioritizeHandoff(matches);
-  const offset = options.offset ?? 0;
-  const checkpoints = matches.slice(offset, offset + limit).map(c => presentCheckpoint(c, options));
-
-  if (options.resume && activeBrief) {
-    return {
-      checkpoints, total: matches.length, staleBrief, briefRefresh,
-      activeBrief: { ...activeBrief, content: buildBriefSnippet(activeBrief.content, 300) ?? activeBrief.title }
-    };
+    : [...scopedCheckpoints].sort((a, b) => compareIsoTimestamps(b.timestamp, a.timestamp));
+  let openNext: OpenNext | undefined;
+  if (options.resume) {
+    const currentHistory = rawLoaded.history.filter(c => !c.supersededBy?.length);
+    ({ checkpoints: matches, openNext } = prioritizeResume(matches, currentHistory));
   }
+  const checkpoints = matches.slice(offset, offset + limit).map(c => presentCheckpoint(c, options));
+  const worktreeHint = await worktreeSearch;
+
   return {
     checkpoints,
     total: matches.length,
-    activeBrief,
+    activeBrief: options.resume && activeBrief
+      ? { ...activeBrief, content: buildBriefSnippet(activeBrief.content, 300) ?? activeBrief.title }
+      : activeBrief,
     staleBrief,
-    briefRefresh
+    briefRefresh,
+    ...(openNext && offset === 0 ? { openNext } : {}),
+    ...(worktreeHint ? { worktreeHint } : {}),
+    ...unreadableResult(rawLoaded.unreadable)
   };
+}
+
+function unreadableResult(unreadable: string[]): Pick<RecallResult, 'unreadable'> {
+  return unreadable.length > 0 ? { unreadable: [...unreadable].sort() } : {};
 }
 
 interface ProjectCheckpoints {
@@ -711,7 +718,7 @@ export async function recall(options: RecallInput = {}): Promise<RecallResult> {
 
   // Short-circuit: limit=0 means brief-only, skip all project I/O
   if (globalLimit === 0) {
-    return { checkpoints: [], workspaces: [] };
+    return { briefOnly: true, checkpoints: [], workspaces: [] };
   }
 
   const loadedProjects = await Promise.all(projects.map(async project => {
@@ -721,6 +728,8 @@ export async function recall(options: RecallInput = {}): Promise<RecallResult> {
       ...await loadWorkspaceCheckpoints(resolvedProjectPath, normalizedOptions)
     };
   }));
+
+  const unreadable = unreadableResult(loadedProjects.flatMap(loaded => loaded.unreadable));
 
   if (normalizedOptions.search) {
     // The index is reusable only when it covers every checkpoint of every
@@ -809,7 +818,8 @@ export async function recall(options: RecallInput = {}): Promise<RecallResult> {
             workspace: original.workspace
           }, normalizedOptions);
         }),
-      workspaces: workspaceSummaries
+      workspaces: workspaceSummaries,
+      ...unreadable
     };
   }
 
@@ -830,6 +840,7 @@ export async function recall(options: RecallInput = {}): Promise<RecallResult> {
   return {
     total: workspaces.reduce((sum, ws) => sum + ws.checkpointCount, 0),
     checkpoints: allCheckpoints.slice(offset, offset + globalLimit).map(c => presentCheckpoint(c, normalizedOptions)),
-    workspaces
+    workspaces,
+    ...unreadable
   };
 }

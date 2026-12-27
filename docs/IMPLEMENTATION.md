@@ -141,6 +141,8 @@ auth-system
 
 That's it. Just the brief ID. Simple.
 
+When `save` or `activate` moves this pointer, the brief that it named before gets status `archived` if its status was still `active`. Activation locks the brief file, then the pointer, and sets status `active`. It archives the previous brief after it releases both locks, and only if that brief did not become active again.
+
 ### Cross-Project Registry
 
 **File**: `~/.goldfish/registry.json`
@@ -178,6 +180,9 @@ Measured on 2026-11-09 against a real registry: 34 live projects held 16,097 che
 | `src/checkpoints.ts` | YAML frontmatter individual files, `generateCheckpointId()`, `saveCheckpoint()`, `getCheckpointsForDay()`, `getCheckpointsForDateRange()` |
 | `src/briefs.ts` | Brief CRUD, active brief tracking, legacy plan-path reads |
 | `src/recall.ts` | Aggregation across date ranges and workspaces, cross-project recall via registry |
+| `src/resume.ts` | Checkpoint order for `resume: true` |
+| `src/worktrees.ts` | Hint about checkpoints in sibling worktrees |
+| `src/open-next.ts` | Open next step named after a save |
 | `src/ranking.ts` | Orama BM25 search ranking |
 | `src/digests.ts` | Compact retrieval digests and compact result presentation |
 | `src/file-io.ts` | Atomic write helpers |
@@ -257,12 +262,23 @@ The rule was recalibrated three times: aggressive language caused overuse (100+ 
 3. Quote a matching passage from the indexed fields. Use the search tokenizer to recognize prefixes and word stems.
 4. Aggregate the active brief and (when `workspace: "all"`) results from peer projects discovered through the registry.
 
+### Unreadable and plain text files
+
+- A `.md` file in a date directory without front matter is a plain text checkpoint. The date comes from the directory, and the time from an `HHMMSS` filename prefix, or midnight. The ID is a hash of the path.
+- A file with broken front matter, an invalid date directory, or no text is unreadable. The per-day cache keeps this result with the file stats, and recall names the count and up to three paths. A failed disk read is not cached.
+
+### Sibling worktrees
+
+`src/worktrees.ts` runs `git worktree list` when the workspace root holds `.git`. It compares checkpoint file names in the newest 30 date directories of up to 30 worktrees, and stops after 500 ms. It opens no checkpoint of another store, and the caller must pass that worktree as `workspace` to read it. Recall skips this check for `limit: 0`, for later pages, and for `workspace: "all"`. Any failure means no hint.
+
 ### Handoff and history
 
 - Store `supersedes` on the new checkpoint. Require distinct, unambiguous IDs in that workspace.
 - Derive `supersededBy` before filtering. Date searches include later replacements when checking the status of older records.
 - For `resume: true`, skip replaced records and use the active brief unless the caller specifies a brief ID.
-- Prioritize the latest action, open questions and decisions. Only the latest action appears in resume mode.
+- Resume order: the newest checkpoint, the newest checkpoint with a next step, open questions and decisions from the last 14 days, then the rest. The active brief filter never hides the newest checkpoint of the project.
+- Only the newest next step of the scope appears in resume mode. When newer checkpoints exist in the project, its label gives their number, also when a filter or date window hides them. When the first page does not show its checkpoint (`limit: 1` or the full text budget), the next step gets its own line.
+- A save looks at the last 30 date directories for the newest checkpoint of the same branch, or else of the same brief. If that checkpoint has a next step and nothing supersedes it, the reply names it.
 - Flag actions older than seven days. Preserve complete actions even when the first result exceeds the full text budget.
 - Count matches after filtering, ranking and cross-project deduplication. Apply `offset` before `limit`.
 - The continuation offset counts displayed records. Use fixed time bounds for a report that spans multiple pages.

@@ -5,10 +5,11 @@ import { join, dirname, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { spawnSync } from 'bun';
 import { getHookContext } from '../src/hook-context';
+import { getInstructions } from '../src/instructions';
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 
-const HOOK_CONTEXT_CHAR_BUDGET = 1_300;
+const HOOK_CONTEXT_CHAR_BUDGET = 1_100;
 
 async function readJson<T>(...segments: string[]): Promise<T> {
   return JSON.parse(await readFile(join(repoRoot, ...segments), 'utf-8')) as T;
@@ -86,6 +87,20 @@ describe('hook context content', () => {
 
   it('carries brief lifecycle guidance', () => {
     expect(getHookContext()).toContain('archive it when superseded');
+  });
+
+  it('sends project verdicts to Goldfish instead of private memory notes', () => {
+    for (const text of [getHookContext(), getInstructions()]) {
+      expect(text).toContain('decision or verdict');
+      expect(text).toContain('even when no file changed');
+      expect(text).toContain('cannot read your private memory notes');
+    }
+  });
+
+  it('asks for a brief update when direction changes or a project is dropped', () => {
+    for (const text of [getHookContext(), getInstructions()]) {
+      expect(text).toContain('project is dropped');
+    }
   });
 
   it('carries the checkpoint quality format', () => {

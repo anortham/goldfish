@@ -19,6 +19,7 @@ import { registerProject } from './registry';
 import { getActiveBriefResolved } from './briefs';
 import { getLogger } from './logger';
 import { compareIsoTimestamps } from './timestamps';
+import { findOpenNextCheckpoint, type WorkLine } from './open-next';
 
 interface CheckpointDependencies {
   getGitContext: (cwd?: string) => import('./types').GitContext | Promise<import('./types').GitContext>;
@@ -437,6 +438,34 @@ export function parseCheckpointFile(content: string): Checkpoint {
 }
 
 /**
+ * Read a markdown file without front matter as a checkpoint. The date comes
+ * from the directory and the time from an HHMMSS filename prefix, else midnight.
+ * The ID comes from the path, so it stays the same when the text changes.
+ */
+function parsePlainTextCheckpoint(content: string, date: string, file: string): Checkpoint {
+  const description = content.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').trim();
+  if (!description || description.includes('\0')) {
+    throw new Error('Invalid checkpoint file: no readable text');
+  }
+  const time = file.match(/^([01]\d|2[0-3])([0-5]\d)([0-5]\d)(?!\d)/);
+  const timestamp = parseRequiredCheckpointTimestamp(
+    `${date}T${time ? time.slice(1).join(':') : '00:00:00'}.000Z`
+  );
+  const summary = generateSummary(description);
+  return {
+    id: generateCheckpointId(date, file),
+    timestamp,
+    description,
+    ...(summary ? { summary } : {})
+  };
+}
+
+function parseMarkdownCheckpoint(content: string, date: string, file: string): Checkpoint {
+  const startsFrontmatter = /^\uFEFF?\s*---/.test(content);
+  return startsFrontmatter ? parseCheckpointFile(content) : parsePlainTextCheckpoint(content, date, file);
+}
+
+/**
  * Parse a checkpoint from an old Julie JSON format file.
  * Handles: Unix timestamps (seconds), dirty field, type field, files_changed.
  */
@@ -481,6 +510,24 @@ export function parseJsonCheckpoint(content: string): Checkpoint {
 export interface SaveCheckpointResult {
   checkpoint: Checkpoint;
   activeBrief: Brief | null;
+  openNext?: { id: string; next: string };
+}
+
+/** Days of history that a save reads to find an open next step. */
+const OPEN_NEXT_DATE_DIRS = 30;
+
+async function findOpenNext(
+  projectPath: string,
+  line: WorkLine,
+  supersedes: string[]
+): Promise<SaveCheckpointResult['openNext']> {
+  try {
+    const { checkpoints } = await getAllCheckpointsInternal(projectPath, { dateDirs: OPEN_NEXT_DATE_DIRS });
+    const open = findOpenNextCheckpoint(checkpoints, line);
+    return open?.next && !supersedes.includes(open.id) ? { id: open.id, next: open.next } : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -523,6 +570,12 @@ export async function saveCheckpointWithMeta(
       }
     })()
   ]);
+
+  const openNext = await findOpenNext(
+    projectPath,
+    { branch: gitContext.branch, briefId: activeBrief?.id },
+    input.supersedes ?? []
+  );
 
   // Generate deterministic ID
   const id = generateCheckpointId(timestamp, input.description);
@@ -630,7 +683,7 @@ export async function saveCheckpointWithMeta(
     // Silently ignore registration failures — this is best-effort
   }
 
-  return { checkpoint, activeBrief };
+  return { checkpoint, activeBrief, ...(openNext ? { openNext } : {}) };
 }
 
 /**
@@ -660,6 +713,7 @@ interface DayCacheEntry {
   fingerprint: string;
   files: Map<string, CachedFileEntry>;
   checkpoints: Checkpoint[];
+  unreadable: string[];
 }
 
 const dayCache = new Map<string, DayCacheEntry>();
@@ -707,12 +761,17 @@ async function fingerprintDayFiles(dateDir: string, files: string[]): Promise<{
   };
 }
 
-interface DayLoadResult {
-  fingerprint: string;
+/** Checkpoints read from disk, with the paths of the files that could not be read. */
+export interface CheckpointCorpus {
   checkpoints: Checkpoint[];
+  unreadable: string[];
 }
 
-async function loadDay(projectPath: string, date: string): Promise<DayLoadResult> {
+interface FingerprintedCorpus extends CheckpointCorpus {
+  fingerprint: string;
+}
+
+async function loadDay(projectPath: string, date: string): Promise<FingerprintedCorpus> {
   const dateDir = join(getMemoriesDir(projectPath), date);
 
   let files: string[];
@@ -721,7 +780,7 @@ async function loadDay(projectPath: string, date: string): Promise<DayLoadResult
   } catch (error: any) {
     if (error.code === 'ENOENT') {
       dayCache.delete(dateDir);
-      return { fingerprint: '', checkpoints: [] };
+      return { fingerprint: '', checkpoints: [], unreadable: [] };
     }
     throw error;
   }
@@ -733,11 +792,12 @@ async function loadDay(projectPath: string, date: string): Promise<DayLoadResult
   const { dirFingerprint: fingerprint, fileFingerprints } = await fingerprintDayFiles(dateDir, allFiles);
   const cached = dayCache.get(dateDir);
   if (cached && cached.fingerprint === fingerprint) {
-    return { fingerprint, checkpoints: copyCheckpoints(cached.checkpoints) };
+    return { fingerprint, checkpoints: copyCheckpoints(cached.checkpoints), unreadable: [...cached.unreadable] };
   }
 
   const previousFiles = cached?.files;
   const nextFiles = new Map<string, CachedFileEntry>();
+  const failedReads: string[] = [];
 
   const parsedEntries = await Promise.all(fileFingerprints.map(async ({ file, fingerprint: fileFp }): Promise<Checkpoint | null> => {
     const reused = previousFiles?.get(file);
@@ -748,23 +808,23 @@ async function loadDay(projectPath: string, date: string): Promise<DayLoadResult
 
     const filePath = join(dateDir, file);
     dayCacheFileReads += 1;
+    let content: string;
+    try {
+      content = await readFile(filePath, 'utf-8');
+    } catch (error: any) {
+      failedReads.push(file);
+      if (error.code !== 'ENOENT') nextFiles.set(file, { fingerprint: '', checkpoint: null });
+      return null;
+    }
+
     let checkpoint: Checkpoint | null = null;
-    if (file.endsWith('.md')) {
-      try {
-        const content = await readFile(filePath, 'utf-8');
-        checkpoint = parseCheckpointFile(content);
-        checkpoint.filePath = filePath;
-      } catch (err: any) {
-        getLogger().warn(`skipping corrupted checkpoint: ${filePath} (${err?.message ?? 'unknown error'})`);
-      }
-    } else {
-      try {
-        const content = await readFile(filePath, 'utf-8');
-        checkpoint = parseJsonCheckpoint(content);
-        checkpoint.filePath = filePath;
-      } catch {
-        checkpoint = null;
-      }
+    try {
+      checkpoint = file.endsWith('.md')
+        ? parseMarkdownCheckpoint(content, date, file)
+        : parseJsonCheckpoint(content);
+      checkpoint.filePath = filePath;
+    } catch (error: any) {
+      getLogger().warn(`skipping unreadable checkpoint: ${filePath} (${error?.message ?? 'unknown error'})`);
     }
 
     nextFiles.set(file, { fingerprint: fileFp, checkpoint });
@@ -775,13 +835,24 @@ async function loadDay(projectPath: string, date: string): Promise<DayLoadResult
     .filter((c): c is Checkpoint => c !== null)
     .sort((a, b) => compareIsoTimestamps(a.timestamp, b.timestamp));
 
+  const unreadable = allFiles
+    .filter(file => nextFiles.get(file)?.checkpoint === null)
+    .map(file => join(dateDir, file));
+
+  // A failed read can succeed on the next try without any change to the file.
+  // The fingerprint names the failed files so that an incomplete search index is not reused.
+  if (failedReads.length > 0) {
+    dayCache.delete(dateDir);
+    return { fingerprint: `${fingerprint}|unread:${failedReads.sort().join('|')}`, checkpoints, unreadable };
+  }
+
   if (!dayCache.has(dateDir) && dayCache.size >= DAY_CACHE_MAX_ENTRIES) {
     const oldestKey = dayCache.keys().next().value;
     if (oldestKey !== undefined) dayCache.delete(oldestKey);
   }
-  dayCache.set(dateDir, { fingerprint, files: nextFiles, checkpoints });
+  dayCache.set(dateDir, { fingerprint, files: nextFiles, checkpoints, unreadable });
 
-  return { fingerprint, checkpoints: copyCheckpoints(checkpoints) };
+  return { fingerprint, checkpoints: copyCheckpoints(checkpoints), unreadable: [...unreadable] };
 }
 
 /**
@@ -818,7 +889,7 @@ export async function getAllCheckpoints(
   limit?: number
 ): Promise<Checkpoint[]> {
   const resolvedProjectPath = await resolveWorkspace(projectPath);
-  const { checkpoints } = await getAllCheckpointsInternal(resolvedProjectPath, limit);
+  const { checkpoints } = await getAllCheckpointsInternal(resolvedProjectPath, limit ? { limit } : {});
   return checkpoints;
 }
 
@@ -830,7 +901,7 @@ export async function getAllCheckpoints(
  */
 export async function getAllCheckpointsWithFingerprint(
   projectPath: string
-): Promise<{ checkpoints: Checkpoint[]; fingerprint: string }> {
+): Promise<FingerprintedCorpus> {
   const resolvedProjectPath = await resolveWorkspace(projectPath);
   return getAllCheckpointsInternal(resolvedProjectPath);
 }
@@ -838,14 +909,14 @@ export async function getAllCheckpointsWithFingerprint(
 /** Internal variant when caller has already resolved and validated projectPath. */
 export async function getAllCheckpointsWithFingerprintResolved(
   resolvedProjectPath: string
-): Promise<{ checkpoints: Checkpoint[]; fingerprint: string }> {
+): Promise<FingerprintedCorpus> {
   return getAllCheckpointsInternal(resolvedProjectPath);
 }
 
 async function getAllCheckpointsInternal(
   projectPath: string,
-  limit?: number
-): Promise<{ checkpoints: Checkpoint[]; fingerprint: string }> {
+  { limit, dateDirs: maxDateDirs }: { limit?: number; dateDirs?: number } = {}
+): Promise<FingerprintedCorpus> {
   const memoriesDir = getMemoriesDir(projectPath);
 
   let entries: string[];
@@ -853,21 +924,23 @@ async function getAllCheckpointsInternal(
     entries = await readdir(memoriesDir);
   } catch (error: any) {
     if (error.code === 'ENOENT') {
-      return { checkpoints: [], fingerprint: '' };
+      return { checkpoints: [], fingerprint: '', unreadable: [] };
     }
     throw error;
   }
 
   const datePattern = /^\d{4}-\d{2}-\d{2}$/;
-  const dateDirs = entries.filter(e => datePattern.test(e)).sort().reverse();
+  const dateDirs = entries.filter(e => datePattern.test(e)).sort().reverse().slice(0, maxDateDirs);
 
   const allCheckpoints: Checkpoint[] = [];
   const dayFingerprints: string[] = [];
+  const unreadable: string[] = [];
 
   if (limit) {
     for (const dir of dateDirs) {
-      const { checkpoints, fingerprint } = await loadDay(projectPath, dir);
+      const { checkpoints, fingerprint, unreadable: dayUnreadable } = await loadDay(projectPath, dir);
       allCheckpoints.push(...checkpoints);
+      unreadable.push(...dayUnreadable);
       dayFingerprints.push(`${dir}#${fingerprint}`);
       // Early termination: stop scanning older directories once we have enough
       if (allCheckpoints.length >= limit) break;
@@ -879,8 +952,9 @@ async function getAllCheckpointsInternal(
         dir,
         ...await loadDay(projectPath, dir)
       })));
-      for (const { dir, checkpoints, fingerprint } of loaded) {
+      for (const { dir, checkpoints, fingerprint, unreadable: dayUnreadable } of loaded) {
         allCheckpoints.push(...checkpoints);
+        unreadable.push(...dayUnreadable);
         dayFingerprints.push(`${dir}#${fingerprint}`);
       }
     }
@@ -891,7 +965,8 @@ async function getAllCheckpointsInternal(
   const fingerprint = Bun.hash(dayFingerprints.join('\n')).toString(36);
   return {
     checkpoints: limit ? sorted.slice(0, limit) : sorted,
-    fingerprint
+    fingerprint,
+    unreadable
   };
 }
 
@@ -962,11 +1037,11 @@ export async function findLatestCheckpointTimestampForBrief(
 }
 
 /** Internal variant when caller has already resolved and validated projectPath. */
-export async function getCheckpointsForDateRangeResolved(
+export async function loadDateRangeResolved(
   resolvedProjectPath: string,
   fromDate: string,
   toDate: string
-): Promise<Checkpoint[]> {
+): Promise<CheckpointCorpus> {
   const memoriesDir = getMemoriesDir(resolvedProjectPath);
 
   let entries: string[];
@@ -974,7 +1049,7 @@ export async function getCheckpointsForDateRangeResolved(
     entries = await readdir(memoriesDir);
   } catch (error: any) {
     if (error.code === 'ENOENT') {
-      return [];
+      return { checkpoints: [], unreadable: [] };
     }
     throw error;
   }
@@ -986,14 +1061,17 @@ export async function getCheckpointsForDateRangeResolved(
     .filter(e => datePattern.test(e) && e >= from && e <= to)
     .sort();
 
-  const perDay: Checkpoint[][] = [];
+  const perDay: CheckpointCorpus[] = [];
   for (let i = 0; i < relevantDirs.length; i += DAY_LOAD_CONCURRENCY) {
     const batch = relevantDirs.slice(i, i + DAY_LOAD_CONCURRENCY);
-    const loaded = await Promise.all(batch.map(async dir => (await loadDay(resolvedProjectPath, dir)).checkpoints));
+    const loaded = await Promise.all(batch.map(dir => loadDay(resolvedProjectPath, dir)));
     perDay.push(...loaded);
   }
-  const filtered = filterByDateRange(perDay.flat(), fromDate, toDate);
-  return filtered.sort((a, b) => compareIsoTimestamps(a.timestamp, b.timestamp));
+  const filtered = filterByDateRange(perDay.flatMap(day => day.checkpoints), fromDate, toDate);
+  return {
+    checkpoints: filtered.sort((a, b) => compareIsoTimestamps(a.timestamp, b.timestamp)),
+    unreadable: perDay.flatMap(day => day.unreadable)
+  };
 }
 
 /**
@@ -1009,7 +1087,7 @@ export async function getCheckpointsForDateRange(
   toDate: string
 ): Promise<Checkpoint[]> {
   const resolvedProjectPath = await resolveWorkspace(projectPath);
-  return getCheckpointsForDateRangeResolved(resolvedProjectPath, fromDate, toDate);
+  return (await loadDateRangeResolved(resolvedProjectPath, fromDate, toDate)).checkpoints;
 }
 
 export function filterByDateRange(checkpoints: Checkpoint[], fromDate: string, toDate: string): Checkpoint[] {

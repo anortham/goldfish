@@ -42,12 +42,15 @@ Recall can surface:
 - A refresh nudge when the brief text hasn't been updated in 14+ days even though recent checkpoints keep it active
 - Checkpoints, which are the evidence trail
 - Workspace summaries for cross-project recall
+- An `Earlier next step` label with the number of newer checkpoints — read those first, because they may have finished the step
+- Checkpoint files that could not be read — read the named files directly, and fix the front matter if you may edit them
+- Checkpoints in a sibling worktree that are not in this checkout — pass that path as `workspace` when they matter to the task
 
 Treat the active brief as direction, not as an execution checklist. If you need implementation detail, read `docs/plans/`.
 
 ## After Recall
 
-- Recover three things: the goal and key constraints from the active brief, and the next action from the most recent relevant checkpoint's `next` line.
+- Recover three things: the goal and key constraints from the active brief, and the next action from the newest `next` line, checked against any newer checkpoints.
 - Treat a superseded checkpoint as history. Follow the replacement ID before recommending a decision or action.
 - Before retrying failed work, look up the incident and check that the cause has changed.
 - A recorded next step never grants approval. Preserve restrictions and check current authorization before acting.

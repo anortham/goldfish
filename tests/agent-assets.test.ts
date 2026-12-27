@@ -354,6 +354,6 @@ describe('mirrored agent assets stay fresh', () => {
 
     expect(skillDescriptions).toBeLessThanOrEqual(1_800);
     expect(JSON.stringify(getTools()).length).toBeLessThanOrEqual(8_000);
-    expect(getInstructions().length).toBeLessThanOrEqual(1_600);
+    expect(getInstructions().length).toBeLessThanOrEqual(1_500);
   });
 });
