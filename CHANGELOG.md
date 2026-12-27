@@ -6,6 +6,8 @@ All notable changes to Goldfish are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [8.5.0] - 2026-12-27
+
 ### Changed
 
 - Goldfish adds about 4,000 fewer tokens to the start of a Claude Code session (8,481 to 4,518 in one measurement). The tool schemas, server instructions, skill descriptions, and the session hook text are shorter. No tool, parameter, or skill was removed.
