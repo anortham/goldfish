@@ -6,7 +6,7 @@
  */
 
 import { basename, dirname } from 'path';
-import type { Brief, BriefRefreshNotice, Checkpoint, RecallInput, RecallOptions, RecallResult, RegisteredProject, StaleBriefNotice, WorkspaceSummary } from './types';
+import type { Brief, BriefRefreshNotice, Checkpoint, OpenNext, RecallInput, RecallOptions, RecallResult, RegisteredProject, StaleBriefNotice, WorkspaceSummary } from './types';
 import {
   filterByDateRange,
   getCheckpointsForDateRangeResolved,
@@ -20,6 +20,7 @@ import { buildCompactSearchDescription } from './digests';
 import { getActiveBriefResolved } from './briefs';
 import { listRegisteredProjects } from './registry';
 import { searchCheckpoints, explainMatch } from './ranking';
+import { includeNewestCheckpoint, prioritizeResume } from './resume';
 import { resolveWorkspace } from './workspace';
 
 /**
@@ -504,23 +505,6 @@ async function loadWorkspaceCheckpoints(workspace: string, options: RecallOption
   return { checkpoints: applyStructuredFilters(filtered, options), fingerprint };
 }
 
-function prioritizeHandoff(checkpoints: Checkpoint[]): Checkpoint[] {
-  const priority = new Set<Checkpoint>();
-  const byDate = [...checkpoints].sort((a, b) => compareIsoTimestamps(b.timestamp, a.timestamp));
-  const next = byDate.find(c => c.next);
-  const questions = byDate.find(c => c.unknowns?.length);
-  const decision = byDate.find(c => c.decision || c.type === 'decision');
-  for (const item of [next, questions, decision]) if (item) priority.add(item);
-  for (const item of checkpoints) {
-    if (item.unknowns?.length || item.decision || item.type === 'decision') priority.add(item);
-  }
-  return [...new Set([...priority, ...checkpoints])].map(c => {
-    if (c === next || !c.next) return c;
-    const { next: ignored, ...historical } = c;
-    return historical;
-  });
-}
-
 function presentCheckpoint(checkpoint: Checkpoint, options: RecallOptions): Checkpoint {
   const description = options.search && !options.full
     ? buildCompactSearchDescription(checkpoint)
@@ -575,6 +559,7 @@ async function recallFromWorkspace(
   if (limit === 0) {
     const { activeBrief, staleBrief, briefRefresh } = await resolveActiveBrief(workspace);
     return {
+      briefOnly: true,
       checkpoints: [],
       activeBrief,
       staleBrief,
@@ -609,35 +594,38 @@ async function recallFromWorkspace(
   }
 
   const { activeBrief, staleBrief, briefRefresh } = briefState;
-  const scope = options.resume && activeBrief && !options.briefId
-    ? { ...options, briefId: activeBrief.id }
-    : options;
-  const scopedCheckpoints = applyStructuredFilters(
+  const resumeBriefId = options.resume && !options.briefId ? activeBrief?.id : undefined;
+  const projectCheckpoints = applyStructuredFilters(
     options.resume ? rawLoaded.checkpoints.filter(c => !c.supersededBy?.length) : rawLoaded.checkpoints,
-    scope
+    options
   );
+  let scopedCheckpoints = resumeBriefId
+    ? applyStructuredFilters(projectCheckpoints, { briefId: resumeBriefId })
+    : projectCheckpoints;
+  if (resumeBriefId && !options.search) {
+    scopedCheckpoints = includeNewestCheckpoint(scopedCheckpoints, projectCheckpoints);
+  }
   const cacheKey = !hasDateParams(options) && !hasStructuredFilter(options) && !options.resume
     ? { scope: workspace, fingerprint: rawLoaded.fingerprint }
     : undefined;
   let matches = options.search
     ? await searchCheckpoints(options.search, scopedCheckpoints, cacheKey)
-    : scopedCheckpoints.sort((a, b) => compareIsoTimestamps(b.timestamp, a.timestamp));
-  if (options.resume) matches = prioritizeHandoff(matches);
+    : [...scopedCheckpoints].sort((a, b) => compareIsoTimestamps(b.timestamp, a.timestamp));
+  let openNext: OpenNext | undefined;
+  if (options.resume) ({ checkpoints: matches, openNext } = prioritizeResume(matches, projectCheckpoints));
   const offset = options.offset ?? 0;
   const checkpoints = matches.slice(offset, offset + limit).map(c => presentCheckpoint(c, options));
+  const nextIsOnPage = checkpoints.some(c => c.id === openNext?.id);
 
-  if (options.resume && activeBrief) {
-    return {
-      checkpoints, total: matches.length, staleBrief, briefRefresh,
-      activeBrief: { ...activeBrief, content: buildBriefSnippet(activeBrief.content, 300) ?? activeBrief.title }
-    };
-  }
   return {
     checkpoints,
     total: matches.length,
-    activeBrief,
+    activeBrief: options.resume && activeBrief
+      ? { ...activeBrief, content: buildBriefSnippet(activeBrief.content, 300) ?? activeBrief.title }
+      : activeBrief,
     staleBrief,
-    briefRefresh
+    briefRefresh,
+    ...(openNext && offset === 0 && !nextIsOnPage ? { openNext } : {})
   };
 }
 
@@ -711,7 +699,7 @@ export async function recall(options: RecallInput = {}): Promise<RecallResult> {
 
   // Short-circuit: limit=0 means brief-only, skip all project I/O
   if (globalLimit === 0) {
-    return { checkpoints: [], workspaces: [] };
+    return { briefOnly: true, checkpoints: [], workspaces: [] };
   }
 
   const loadedProjects = await Promise.all(projects.map(async project => {

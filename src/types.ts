@@ -18,6 +18,8 @@ export interface Checkpoint {
   supersedes?: string[];
   supersededBy?: string[]; // Derived during recall
   next?: string;          // Follow-up action or open question
+  newerSinceNext?: number; // Derived for resume: checkpoints newer than this next step
+  outsideBrief?: boolean;  // Derived for resume: newest checkpoint, but not part of the active brief
   confidence?: number;    // Confidence score (1-5)
   unknowns?: string[];
   tags?: string[];
@@ -127,7 +129,17 @@ export interface BriefRefreshNotice {
   daysSinceUpdated: number;
 }
 
+/** The newest next step in a store, with the amount of newer work recorded after it. */
+export interface OpenNext {
+  id: string;
+  timestamp: string;
+  next: string;
+  newerCount: number;
+}
+
 export interface RecallResult {
+  briefOnly?: boolean;       // limit 0: checkpoints were not read
+  openNext?: OpenNext;       // Resume only: the newest next step, when its checkpoint is not in this page
   total?: number;
   checkpoints: Checkpoint[];
   activeBrief?: Brief | null;
