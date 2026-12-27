@@ -10,7 +10,14 @@
  */
 
 import { getInstructions } from '../src/instructions';
-import { TOOL_QUICK_REFERENCE } from '../src/hook-context';
+
+export const TOOL_QUICK_REFERENCE = `## Tool Quick Reference
+
+- \`checkpoint({ workspace: "/absolute/path/to/project", description, type?, tags?, symbols?, next?, supersedes?, unknowns?, ... })\` — save a progress checkpoint. Write structured markdown covering WHAT, WHY, HOW, and IMPACT. For bodies over ~2KB pass \`description_file\` (workspace-relative path) instead of \`description\`.
+- \`recall({ workspace: "/absolute/path/to/project", search?, days?, since?, limit?, offset?, resume?, full?, type?, tags?, file?, symbol? })\` — restore prior context when resuming prior work, after context loss or compaction, when asked, or when earlier decisions matter. Use \`resume: true\` for one project, verify actions/approvals, follow replacement IDs, and pass \`offset\` to page.
+- \`brief({ workspace: "/absolute/path/to/project", action: "save" | "get" | "list" | "activate" | "update" | "complete" | "delete", title?, content?, ... })\` — durable strategic direction for the workspace.
+
+Exact tool names vary by client install: a direct MCP registration typically exposes \`checkpoint\`/\`recall\`/\`brief\` under an \`mcp__goldfish__\` prefix, while plugin installs may use a longer namespace. Use whichever goldfish tools your session lists.`;
 
 export function buildUsageDoc(): string {
   return `# Goldfish Memory — Usage Rules for Agents

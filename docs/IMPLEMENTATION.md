@@ -191,7 +191,7 @@ Measured on 2026-11-09 against a real registry: 34 live projects held 16,097 che
 | `src/handlers/` | Tool handlers (checkpoint, recall, brief) |
 | `src/tools.ts` | Tool definitions |
 | `src/instructions.ts` | Server behavioral instructions |
-| `src/hook-context.ts` | SessionStart hook payload, composed at runtime from `getInstructions()` |
+| `src/hook-context.ts` | SessionStart hook payload: a short text with the core rules |
 | `src/types.ts` | TypeScript interfaces |
 
 ---
@@ -229,7 +229,7 @@ goldfish/
 
 ### SessionStart Hook
 
-Both plugin manifests point at the same `hooks/goldfish-hooks.json`: one `SessionStart` event, matcher `startup|clear|compact` (never `resume` — a resumed transcript already contains the prior injection), one `bun` command with a PowerShell `commandWindows` variant. The script is branchless and emits Codex's required SessionStart JSON envelope with the static context in `additionalContext`; Cursor uses its separate hook script. Payload composition lives in `src/hook-context.ts`, embeds `getInstructions()` verbatim, and stays within Goldfish's 10,000-character safety budget enforced by `tests/hooks.test.ts`. Static content only; the hook makes no tool calls and writes no state.
+Both plugin manifests point at the same `hooks/goldfish-hooks.json`: one `SessionStart` event, matcher `startup|clear|compact` (never `resume` — a resumed transcript already contains the prior injection), one `bun` command with a PowerShell `commandWindows` variant. The script is branchless and emits Codex's required SessionStart JSON envelope with the static context in `additionalContext`; Cursor uses its separate hook script. The payload is a short text in `src/hook-context.ts`; `tests/hooks.test.ts` holds its character budget. Static content only; the hook makes no tool calls and writes no state.
 
 ### Cursor Native Hook
 

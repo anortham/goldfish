@@ -1,6 +1,6 @@
 ---
 name: brief
-description: Saves and maintains the durable Goldfish brief for a project (goal, constraints, success criteria, status). Use when starting multi-session work, capturing approved project direction, updating goals or constraints, or when the user asks for durable strategic context that should persist across sessions
+description: Saves and maintains the Goldfish brief that holds a project's goal, constraints, and status. Use when starting multi-session work, or when project direction, goals, or constraints are approved or change.
 argument-hint: "[save | update | complete]"
 ---
 

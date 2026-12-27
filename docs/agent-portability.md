@@ -45,7 +45,7 @@ Recorded so these decisions stop being re-litigated. Revisit any of them when re
 
 - `tests/agent-assets.test.ts` — `.agents/skills` mirror byte-equality, AGENTS.md contributor mirror, generated usage-doc freshness, and version-vs-git-tag agreement on release commits.
 - `tests/server.test.ts` — seven version surfaces agree with `SERVER_VERSION`; instruction/description caps and the skill inventory stay aligned.
-- `tests/hooks.test.ts` — shared hook content contains `getInstructions()` verbatim and stays within Goldfish's 10,000-character safety budget; shared and Cursor hook scripts return their expected payloads at exit 0 and contain setup failures; shared hooks keep one event/one command with no `resume`; the Cursor map keeps one versioned `sessionStart` command with a 5-second timeout; both plugin families and both MCP maps register their assets.
+- `tests/hooks.test.ts` — shared hook content carries the core rules and stays within its character budget; shared and Cursor hook scripts return their expected payloads at exit 0 and contain setup failures; shared hooks keep one event/one command with no `resume`; the Cursor map keeps one versioned `sessionStart` command with a 5-second timeout; both plugin families and both MCP maps register their assets.
 - `scripts/version-tag-check.ts` — standalone release guard (`bun scripts/version-tag-check.ts`); catches the all-surfaces-stale-together failure that mutual-agreement tests cannot.
 - `scripts/sync-agent-skills.ts` — regenerates every mirrored/generated asset; run after editing `skills/`, `CLAUDE.md`, or `src/instructions.ts`.
 

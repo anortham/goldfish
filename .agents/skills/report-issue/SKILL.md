@@ -1,6 +1,6 @@
 ---
 name: report-issue
-description: Files a GitHub issue against Goldfish with a diagnostic report (versions, client, recent server errors) after the user approves the exact text. Use when the user runs /report-issue, says Goldfish misbehaved, or asks to file a bug against Goldfish.
+description: Files a user-approved GitHub issue against Goldfish with a diagnostic report. Use when Goldfish misbehaves or the user asks to report a Goldfish bug.
 argument-hint: "[what went wrong]"
 ---
 

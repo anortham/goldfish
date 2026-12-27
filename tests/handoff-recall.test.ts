@@ -8,7 +8,6 @@ import { handleRecall } from '../src/handlers/recall';
 import { recall } from '../src/recall';
 import { registerProject } from '../src/registry';
 import { getTools } from '../src/tools';
-import { getHookContext } from '../src/hook-context';
 
 let workspace: string;
 let restore: () => void;
@@ -24,9 +23,6 @@ afterEach(async () => {
 test('advertises resume and paging to agents', () => {
   const schema = getTools().find(tool => tool.name === 'recall')!.inputSchema.properties;
   expect(schema).toMatchObject({ resume: { type: 'boolean' }, offset: { type: 'integer', minimum: 0 } });
-  expect(getHookContext()).toContain('resume: true');
-  expect(getHookContext()).toContain('supersedes');
-  expect(getHookContext()).toContain('offset');
 });
 
 test('old next steps are labeled for review even without an explicit replacement', async () => {

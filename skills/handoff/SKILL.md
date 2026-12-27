@@ -1,6 +1,6 @@
 ---
 name: handoff
-description: Produces a resumption document from the active brief, recent checkpoints, and git state. Use when returning to a project or preparing a summary for another agent. Requests to save a handoff go to /checkpoint.
+description: Produces a resumption document from the brief, checkpoints, and git state. Use when returning to a project or preparing a summary for another agent. To save a handoff, use /checkpoint.
 argument-hint: "[--since 2d]"
 ---
 
