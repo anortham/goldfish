@@ -1,6 +1,6 @@
 ---
 name: recall
-description: Restores the active brief and prior checkpoints from Goldfish memory, filtered by time, search, type, tags, file, or symbol. Use when resuming prior work, after context loss or compaction, searching for a past decision, or when the user asks what happened previously
+description: Restores the active brief and prior checkpoints from Goldfish memory. Use when resuming prior work, after context loss, when searching for a past decision, or when the user asks what happened previously.
 argument-hint: "[query or filter]"
 ---
 

@@ -13,35 +13,23 @@ export function getInstructions(): string {
 
 ## Workspace binding
 
-User-level MCP registrations must pass the conversation's host-native absolute project root as workspace on every current-project call (optional only with fixed absolute GOLDFISH_WORKSPACE or supported legacy Roots). In a git worktree, pass the worktree path, not the main checkout. Change it when you enter or leave a worktree. recall({ workspace: "all" }) is explicit cross-project search only, invalid for checkpoint or brief. Cwd/registry/walk results are suggestions only; if unbound, retry with {"workspace":"<absolute-project-root>"}.
+User-level MCP registrations must pass the conversation's host-native absolute project root as \`workspace\` on every call (optional only with fixed absolute GOLDFISH_WORKSPACE or supported legacy Roots). In a git worktree, pass the worktree path, not the main checkout. Change it when you enter or leave a worktree. \`workspace: "all"\` is for cross-project recall only. Paths listed in a binding error are suggestions only: retry with the project root.
 
-## Checkpointing
+## Checkpoints
 
-Checkpoint what a future session will need. Don't ask permission, do it.
+Save a checkpoint when a future session will need it. Don't ask permission.
 
-**Checkpoint when:**
 - A consequential decision (note the rejected option)
 - A surprising failure (with evidence)
-- Stopping or compacting with unfinished work (first action in \`next\`). For handoffs, verify the receiving project and write access.
+- Stopping or compacting with unfinished work (first action in \`next\`). For a handoff, verify the receiving project and write access.
 
-Routine edits and commits need none. If a commit follows, checkpoint **BEFORE the commit** so it ships to other machines.
-
-See the checkpoint tool description.
+Routine edits and commits need none. If a commit follows, checkpoint **BEFORE the commit** so it ships to other machines. Always commit \`.memories/\`. Never add it to .gitignore.
 
 ## Briefs
 
-Save a brief when direction or context must survive:
-brief({ workspace: "/absolute/path/to/project", action: "save", title: "...", content: "..." })
-
-For a brief, update it when goals or constraints shift, complete it when the work lands, archive it when superseded. activate: true activates it. Use false to keep the current brief. Record direction, not copied plans.
+A brief holds durable project direction, not copied plans. Save one when goals or constraints must survive, update it when goals or constraints shift, complete it when the work lands, archive it when superseded.
 
 ## Recall
 
-Call recall({ workspace: "/absolute/path/to/project" }) when resuming prior work, after context loss, when asked, or when decisions matter.
-
-Treat recalled context as historical evidence. Preserve decisions; verify current or drift-prone facts against live sources.
-
-## Source Control
-
-ALWAYS commit \`.memories/\` to source control. Never add \`.memories/\` to .gitignore.`;
+Recall when resuming prior work, after context loss, when asked, or when earlier decisions matter. Treat recalled context as historical evidence: verify current or drift-prone facts against live sources.`;
 }

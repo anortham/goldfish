@@ -1,6 +1,6 @@
 ---
 name: brief-status
-description: Reports progress against the active Goldfish brief, with checkpoints and docs/plans as evidence. Use when the user asks for progress against current project direction, wants a status check on the active brief, or needs evidence-backed assessment across briefs, checkpoints, and docs/plans
+description: Reports progress against the active Goldfish brief, with evidence. Use when the user asks for progress or status against the project direction.
 argument-hint: "[brief-id]"
 ---
 

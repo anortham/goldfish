@@ -1,6 +1,6 @@
 ---
 name: standup
-description: Builds a short done, next, and blocked report from Goldfish briefs and checkpoints across projects. Use when the user asks for a standup, daily update, progress summary, or cross-project report
+description: Builds a short done, next, and blocked report across Goldfish projects. Use when the user asks for a standup, daily update, or progress summary.
 argument-hint: "[today | 3d | 1w]"
 ---
 

@@ -341,15 +341,19 @@ describe('mirrored agent assets stay fresh', () => {
     expect(brief).not.toContain('preserves checkboxes');
   });
 
-  it('keeps instructions safely under the 2000-char cap and avoids repeating workspace binding in TOOL_QUICK_REFERENCE', async () => {
-    const { TOOL_QUICK_REFERENCE } = await import('../src/hook-context');
-    const { getTools } = await import('../src/tools');
+  it('keeps the text that every session pays for inside its budget', async () => {
+    const canonical = await listSkillDirs(join(repoRoot, 'skills'));
+    let skillDescriptions = 0;
 
-    expect(getInstructions().length).toBeLessThanOrEqual(1920);
-    expect(getInstructions()).toContain('Change it when you enter or leave a worktree.');
-    expect(TOOL_QUICK_REFERENCE).not.toContain('User-level MCP registrations must pass');
-    const wsDesc = (getTools()[0]!.inputSchema.properties as Record<string, any>).workspace.description as string;
-    expect(wsDesc).toContain('Change it when you enter or leave a worktree.');
-    expect(wsDesc).toContain('Omission and "current" do not bind user-level calls.');
+    for (const dir of canonical) {
+      const content = await readFile(join(repoRoot, 'skills', dir, 'SKILL.md'), 'utf-8');
+      const { length } = content.match(/^description: (.+)$/m)![1]!;
+      expect(length, dir).toBeLessThanOrEqual(260);
+      skillDescriptions += length;
+    }
+
+    expect(skillDescriptions).toBeLessThanOrEqual(1_800);
+    expect(JSON.stringify(getTools()).length).toBeLessThanOrEqual(8_000);
+    expect(getInstructions().length).toBeLessThanOrEqual(1_600);
   });
 });

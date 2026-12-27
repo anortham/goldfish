@@ -5,11 +5,10 @@ import { join, dirname, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { spawnSync } from 'bun';
 import { getHookContext } from '../src/hook-context';
-import { getInstructions } from '../src/instructions';
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 
-const HOOK_CONTEXT_CHAR_BUDGET = 10_000;
+const HOOK_CONTEXT_CHAR_BUDGET = 1_300;
 
 async function readJson<T>(...segments: string[]): Promise<T> {
   return JSON.parse(await readFile(join(repoRoot, ...segments), 'utf-8')) as T;
@@ -57,10 +56,6 @@ interface CursorMcpConfig {
 }
 
 describe('hook context content', () => {
-  it('embeds the server instructions verbatim', () => {
-    expect(getHookContext()).toContain(getInstructions());
-  });
-
   it('carries the rule to write a warranted checkpoint before its commit', () => {
     expect(getHookContext()).toContain('BEFORE the commit');
   });
@@ -86,7 +81,7 @@ describe('hook context content', () => {
     const context = getHookContext();
 
     expect(context.toLowerCase()).toContain('deferred');
-    expect(context).toContain('mcp__goldfish__');
+    expect(context).toContain('search for them before you say that memory is unavailable');
   });
 
   it('carries brief lifecycle guidance', () => {
@@ -121,15 +116,8 @@ describe('hook context content', () => {
   it('carries verified workspace binding guidance without recovery behavior', () => {
     const context = getHookContext();
 
-    expect(context).toContain('User-level MCP registrations must pass the conversation\'s host-native absolute project root');
-    expect(context).toContain('host-native absolute project root');
+    expect(context).toContain('host-native absolute project root as `workspace` on every call');
     expect(context).toContain('In a git worktree, pass the worktree path, not the main checkout.');
-    expect(context).toContain('fixed absolute GOLDFISH_WORKSPACE');
-    expect(context).toContain('supported legacy Roots');
-    expect(context).toContain('GOLDFISH_WORKSPACE');
-    expect(context).toContain('legacy Roots');
-    expect(context).toContain('workspace: "all"');
-    expect(context).toContain('suggestions only');
     expect(context).not.toContain('automatic recovery');
     expect(context).not.toContain('process.cwd()');
   });

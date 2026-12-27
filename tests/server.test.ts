@@ -269,29 +269,18 @@ describe('Tool descriptions', () => {
     }
   });
 
-  it('documents verified workspace binding for user-level calls', async () => {
+  it('documents the workspace binding on every tool', async () => {
     const { getTools } = await import('../src/server');
 
-    const descriptions = getTools()
-      .map(tool => (tool.inputSchema.properties as Record<string, any>).workspace?.description)
-      .filter(Boolean);
+    for (const tool of getTools()) {
+      const { description } = (tool.inputSchema.properties as Record<string, any>).workspace;
 
-    expect(descriptions).toHaveLength(3);
-    expect(new Set(descriptions).size).toBe(1);
-
-    const description = descriptions[0] as string;
-    expect(description).toContain('Host-native absolute project/workspace path');
-    expect(description).toContain('In a git worktree, pass the worktree path, not the main checkout.');
-    expect(description).toContain('User-level MCP registrations must pass the conversation\'s host-native absolute project root');
-    expect(description).toContain('fixed absolute GOLDFISH_WORKSPACE');
-    expect(description).toContain('supported legacy Roots');
-    expect(description).toContain('GOLDFISH_WORKSPACE');
-    expect(description).toContain('legacy Roots');
-    expect(description).toContain('workspace: "all"');
-    expect(description).toContain('suggestions only');
-    expect(description).toContain('{"workspace":"<absolute-project-root>"}');
-    expect(description).not.toContain('defaults to current');
-    expect(description).not.toContain('defaults to current directory');
+      expect(description).toContain('Host-native absolute project root');
+      expect(description).toContain('User-level registrations must pass it on every call');
+      expect(description).toContain('In a git worktree, pass the worktree path, not the main checkout.');
+      expect(description).not.toContain('defaults to current');
+      expect(description.includes('"all"')).toBe(tool.name === 'recall');
+    }
 
     for (const tool of getTools()) {
       const schema = tool.inputSchema as { required?: string[] };
@@ -390,20 +379,10 @@ describe('Server instructions', () => {
     const instructions = getInstructions();
     const checkpointTool = getTools().find(t => t.name === 'checkpoint')!;
 
-    // Instructions reference the tool, not duplicate content
-    expect(instructions).toContain('checkpoint tool description');
+    expect(instructions).not.toContain('IMPACT');
     // Quality guidance lives in the tool description
     expect(checkpointTool.description).toContain('WHAT');
     expect(checkpointTool.description).toContain('IMPACT');
-  });
-
-  it('includes brief activate guidance', async () => {
-    const { getInstructions } = await import('../src/server');
-
-    const instructions = getInstructions();
-
-    expect(instructions).toContain('activate');
-    expect(instructions).toContain('activate: true');
   });
 
   it('includes brief lifecycle triggers, not just save guidance', async () => {
@@ -424,21 +403,15 @@ describe('Server instructions', () => {
     expect(instructions).toContain('User-level MCP registrations must pass the conversation\'s host-native absolute project root');
     expect(instructions).toContain('host-native absolute project root');
     expect(instructions).toContain('In a git worktree, pass the worktree path, not the main checkout.');
+    expect(instructions).toContain('Change it when you enter or leave a worktree.');
     expect(instructions).toContain('fixed absolute GOLDFISH_WORKSPACE');
     expect(instructions).toContain('supported legacy Roots');
     expect(instructions).toContain('GOLDFISH_WORKSPACE');
     expect(instructions).toContain('legacy Roots');
     expect(instructions).toContain('workspace: "all"');
     expect(instructions).toContain('suggestions only');
-    expect(instructions).toContain('{"workspace":"<absolute-project-root>"}');
     expect(instructions).not.toContain('defaults to current workspace');
     expect(instructions).not.toContain('registry recovery');
-  });
-
-  it('includes an absolute workspace in the brief example', async () => {
-    const { getInstructions } = await import('../src/server');
-
-    expect(getInstructions()).toContain('brief({ workspace: "/absolute/path/to/project", action: "save", title: "...", content: "..." })');
   });
 
   it('defers recall parameter tips to tool description', async () => {
@@ -451,6 +424,7 @@ describe('Server instructions', () => {
     expect(instructions).toContain('Treat recalled context as historical evidence');
     expect(instructions).toContain('verify current or drift-prone facts against live sources');
     expect(recallTool.description).toContain('verify current or drift-prone facts against live sources');
+    expect(instructions).not.toContain('full:');
     expect(recallTool.description).toContain('full:');
     expect(recallTool.description).toContain('workspace:');
     expect(recallTool.description).toContain('search:');

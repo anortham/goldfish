@@ -1,6 +1,6 @@
 ---
 name: review
-description: Checks Goldfish projects for missed commitments, quiet periods and drift. Use when the user asks for a weekly portfolio review or neglected projects. For code or pull request reviews, skip this skill.
+description: Checks Goldfish projects for missed commitments, quiet periods, and drift. Use when the user asks for a weekly portfolio review or neglected projects. Not for code reviews.
 ---
 
 # Review

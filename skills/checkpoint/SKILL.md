@@ -1,6 +1,6 @@
 ---
 name: checkpoint
-description: Saves a structured Goldfish checkpoint. Use when asked to save a handoff or when a consequential decision, a surprising failure, or unfinished work must survive the session. For unfinished handoffs, record the first action in the next field of the authorized receiving project. Routine edits and commits need none.
+description: Saves a structured Goldfish checkpoint. Use when asked to save a handoff, or when a consequential decision, a surprising failure, or unfinished work must survive the session. For handoffs, record the first action in the next field of the receiving project.
 argument-hint: "[summary of decision, failure, or next step]"
 ---
 
