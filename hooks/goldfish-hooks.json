@@ -8,7 +8,7 @@
             "type": "command",
             "command": "bun \"${CLAUDE_PLUGIN_ROOT}/hooks/session-start.ts\"",
             "commandWindows": "if (Get-Command bun -ErrorAction SilentlyContinue) { bun \"$env:CLAUDE_PLUGIN_ROOT\\hooks\\session-start.ts\" }",
-            "timeout": 5,
+            "timeout": 15,
             "statusMessage": "Loading goldfish memory guidance..."
           }
         ]

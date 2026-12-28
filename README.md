@@ -109,7 +109,7 @@ codex plugin remove goldfish@goldfish
 codex plugin add goldfish@goldfish
 ```
 
-**Hook trust.** Installing or enabling a plugin does not automatically trust its hooks — Codex skips them until you approve. Run `codex`, open `/hooks`, review and trust Goldfish's SessionStart hook, then start a new thread. Review again if the hook changes. Until you do, tools and skills work but the session-start guidance stays silent.
+**Hook trust.** Installing or enabling a plugin does not automatically trust its hooks — Codex skips them until you approve. Run `codex`, open `/hooks`, review and trust Goldfish's SessionStart hook, then start a new thread. Codex voids this approval when the plugin content changes, so trust the hook again after each update. T3 Code shows no approval prompt: use `codex` in a terminal. Until you do, tools and skills work but the session-start guidance stays silent.
 
 The hook is deliberately minimal: it fires once at session start (and after `/clear` or a compact), prints static guidance, makes no tool calls, and writes no state.
 

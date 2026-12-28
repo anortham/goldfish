@@ -6,6 +6,15 @@ All notable changes to Goldfish are documented in this file. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The session-start hook for Claude Code and Codex has a 15-second timeout instead of 5. Cold starts on Windows sometimes passed 5 seconds.
+- The README and release instructions say that Codex voids hook approval when plugin content changes. After each update, trust the hooks again in `/hooks`.
+
+### Fixed
+
+- The test suite removes its temporary folders.
+
 ## [8.6.0] - 2026-12-27
 
 ### Added

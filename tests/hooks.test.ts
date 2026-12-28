@@ -275,7 +275,7 @@ describe('hooks map', () => {
     expect(hook.command).toContain('${CLAUDE_PLUGIN_ROOT}');
     expect(hook.commandWindows).toContain('session-start.ts');
     expect(hook.commandWindows).toContain('Get-Command bun');
-    expect(hook.timeout).toBe(5);
+    expect(hook.timeout).toBe(15);
     expect(hook.statusMessage).toBeTruthy();
   });
 });

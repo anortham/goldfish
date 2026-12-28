@@ -2022,8 +2022,12 @@ describe('getAllCheckpoints', () => {
   it('returns empty for project with no memories', async () => {
     const emptyDir = join(tmpdir(), `test-empty-${Date.now()}`);
     await mkdir(emptyDir, { recursive: true });
-    const checkpoints = await getAllCheckpoints(emptyDir);
-    expect(checkpoints).toEqual([]);
+    try {
+      const checkpoints = await getAllCheckpoints(emptyDir);
+      expect(checkpoints).toEqual([]);
+    } finally {
+      await rm(emptyDir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -2052,8 +2056,12 @@ describe('findLatestCheckpointTimestampForBrief', () => {
   it('returns null when the project has no memories at all', async () => {
     const emptyDir = join(tmpdir(), `test-empty-brief-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     await mkdir(emptyDir, { recursive: true });
-    const result = await findLatestCheckpointTimestampForBrief(emptyDir, 'target-brief');
-    expect(result).toBeNull();
+    try {
+      const result = await findLatestCheckpointTimestampForBrief(emptyDir, 'target-brief');
+      expect(result).toBeNull();
+    } finally {
+      await rm(emptyDir, { recursive: true, force: true });
+    }
   });
 
   it('returns the timestamp of the single matching checkpoint', async () => {
