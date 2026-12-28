@@ -6,6 +6,8 @@ All notable changes to Goldfish are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [8.6.1] - 2026-12-27
+
 ### Changed
 
 - The session-start hook for Claude Code and Codex has a 15-second timeout instead of 5. Cold starts on Windows sometimes passed 5 seconds.
