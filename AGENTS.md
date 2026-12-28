@@ -341,7 +341,7 @@ bun test tests/workspace.test.ts -t "normalizes full path"
 bun test --coverage
 ```
 
-Every test run is isolated from the real `~/.goldfish`: `tests/preload.ts` (wired via `bunfig.toml`) points `GOLDFISH_HOME` at a per-run temp dir before any test file loads, and `tests/test-isolation.test.ts` fails if that stops working. Tests that save checkpoints register their temp workspaces in that isolated registry, never the user's.
+Every test run is isolated from the real `~/.goldfish`: `tests/preload.ts` (wired via `bunfig.toml`) points `GOLDFISH_HOME` at a per-run temp dir before any test file loads and removes it after the last one, and `tests/test-isolation.test.ts` fails if that stops working. Tests that save checkpoints register their temp workspaces in that isolated registry, never the user's.
 
 ### Targeted Test Groups
 
@@ -395,6 +395,8 @@ Add a `## [X.Y.Z]` section to `CHANGELOG.md` at the same time.
 After tagging a release, run `bun run check:version-tag` (also enforced by `tests/agent-assets.test.ts` when tests run on the tagged commit). The seven-surface tests only prove the files agree with each other — they all pass when every surface is stale together; the tag check catches that.
 
 Push the branch and the tag in **separate** `git push` commands: pushing both in one command can coalesce the events on GitHub's side so the tag never triggers CI's `version-tag` job (observed on the 7.6.2 release).
+
+Codex voids hook approval when the plugin content changes. After each update, the user must run `codex` in a terminal, open `/hooks`, trust the Goldfish SessionStart hook again, and start a new thread. T3 Code shows no approval prompt, so the hook fails there until the user does this. Say this in the release report.
 
 ---
 
