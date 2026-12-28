@@ -54,11 +54,10 @@ async function withFrozenTime<T>(isoTimestamp: string, fn: () => Promise<T>): Pr
 }
 
 beforeEach(async () => {
-  tempDir = join(tmpdir(), `test-checkpoints-${Date.now()}-${Math.random().toString(36).slice(2)}`);
-  tempHome = join(tmpdir(), `test-checkpoints-home-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  tempDir = await mkdtemp(join(tmpdir(), 'test-checkpoints-'));
+  tempHome = await mkdtemp(join(tmpdir(), 'test-checkpoints-home-'));
   process.env.HOME = tempHome;
   delete process.env.USERPROFILE;
-  await mkdir(tempHome, { recursive: true });
   restoreCheckpointDependencies = __setCheckpointDependenciesForTests({
     getGitContext: () => ({ branch: 'main', commit: 'abc1234' }),
     getOsUsername: () => undefined,
@@ -2020,14 +2019,8 @@ describe('getAllCheckpoints', () => {
   });
 
   it('returns empty for project with no memories', async () => {
-    const emptyDir = join(tmpdir(), `test-empty-${Date.now()}`);
-    await mkdir(emptyDir, { recursive: true });
-    try {
-      const checkpoints = await getAllCheckpoints(emptyDir);
-      expect(checkpoints).toEqual([]);
-    } finally {
-      await rm(emptyDir, { recursive: true, force: true });
-    }
+    const emptyDir = await mkdtemp(join(tempHome, 'empty-'));
+    expect(await getAllCheckpoints(emptyDir)).toEqual([]);
   });
 });
 
@@ -2054,14 +2047,8 @@ describe('findLatestCheckpointTimestampForBrief', () => {
   });
 
   it('returns null when the project has no memories at all', async () => {
-    const emptyDir = join(tmpdir(), `test-empty-brief-${Date.now()}-${Math.random().toString(36).slice(2)}`);
-    await mkdir(emptyDir, { recursive: true });
-    try {
-      const result = await findLatestCheckpointTimestampForBrief(emptyDir, 'target-brief');
-      expect(result).toBeNull();
-    } finally {
-      await rm(emptyDir, { recursive: true, force: true });
-    }
+    const emptyDir = await mkdtemp(join(tempHome, 'empty-'));
+    expect(await findLatestCheckpointTimestampForBrief(emptyDir, 'target-brief')).toBeNull();
   });
 
   it('returns the timestamp of the single matching checkpoint', async () => {

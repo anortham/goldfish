@@ -14,6 +14,7 @@ import {
 import { join } from 'path';
 import { homedir, tmpdir } from 'os';
 import { mkdir, mkdtemp, rm, stat, symlink } from 'fs/promises';
+import { mkdtempSync } from 'fs';
 import { pathToFileURL } from 'url';
 
 const WORKSPACE_UNBOUND_RETRY = 'Workspace is not bound. User-level MCP registrations must pass the absolute project root on every workspace-scoped call. Retry with {"workspace":"<absolute-project-root>"}.';
@@ -93,7 +94,7 @@ describe('Project-level .memories/ storage', () => {
   const originalCwd = process.cwd();
 
   function makeTmpDir(): string {
-    const dir = join(tmpdir(), `test-goldfish-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+    const dir = mkdtempSync(join(tmpdir(), 'test-goldfish-'));
     tmpDirs.push(dir);
     return dir;
   }
@@ -142,8 +143,7 @@ describe('Project-level .memories/ storage', () => {
 
   describe('ensureMemoriesDir', () => {
     it('creates .memories/ and .memories/briefs/ directories without creating legacy plans/', async () => {
-      const tmpDir = makeTmpDir();
-      // tmpDir itself doesn't exist yet — ensureMemoriesDir should create it recursively
+      const tmpDir = join(makeTmpDir(), 'missing');
       await ensureMemoriesDir(tmpDir);
 
       const memoriesStat = await stat(join(tmpDir, '.memories'));
@@ -444,7 +444,7 @@ describe('parentWalkWorkspace', () => {
   const originalUserProfile = process.env.USERPROFILE;
 
   function makeTmpDir(): string {
-    const dir = join(tmpdir(), `test-goldfish-walk-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+    const dir = mkdtempSync(join(tmpdir(), 'test-goldfish-walk-'));
     tmpDirs.push(dir);
     return dir;
   }

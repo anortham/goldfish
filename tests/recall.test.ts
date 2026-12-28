@@ -1812,19 +1812,10 @@ describe('Default recall uses last-N mode (no date window)', () => {
 });
 
 describe('briefId filtering', () => {
-  const PLAN_DIR = join(tmpdir(), `goldfish-test-plan-filter-${Date.now()}`);
+  let PLAN_DIR: string;
 
   beforeAll(async () => {
-    await mkdir(PLAN_DIR, { recursive: true });
-    process.env.GOLDFISH_WORKSPACE = PLAN_DIR;
-  });
-
-  afterAll(async () => {
-    delete process.env.GOLDFISH_WORKSPACE;
-    await rm(PLAN_DIR, { recursive: true, force: true });
-  });
-
-  test('filters checkpoints by briefId', async () => {
+    PLAN_DIR = await mkdtemp(join(tmpdir(), 'goldfish-test-plan-filter-'));
     const memoriesDir = join(PLAN_DIR, '.memories');
     const dateDir = join(memoriesDir, '2026-01-15');
     await mkdir(dateDir, { recursive: true });
@@ -1855,12 +1846,19 @@ Work without a plan`;
     await writeFile(join(dateDir, '100000_aaa.md'), cp1);
     await writeFile(join(dateDir, '110000_bbb.md'), cp2);
     await writeFile(join(dateDir, '120000_ccc.md'), cp3);
+  });
 
+  afterAll(async () => {
+    await rm(PLAN_DIR, { recursive: true, force: true });
+  });
+
+  test('filters checkpoints by briefId', async () => {
     const result = await recall({
       workspace: PLAN_DIR,
       briefId: 'brief-a',
       limit: 10,
-      days: 365
+      from: '2026-01-15T00:00:00.000Z',
+      to: '2026-01-15T23:59:59.999Z'
     });
 
     expect(result.checkpoints).toHaveLength(1);
@@ -1872,7 +1870,8 @@ Work without a plan`;
       workspace: PLAN_DIR,
       briefId: 'legacy-brief-b',
       limit: 10,
-      days: 365
+      from: '2026-01-15T00:00:00.000Z',
+      to: '2026-01-15T23:59:59.999Z'
     });
 
     expect(result.checkpoints).toHaveLength(1);
@@ -1887,7 +1886,8 @@ Work without a plan`;
       // @ts-expect-error -- planId is intentionally removed from RecallOptions in v7
       planId: 'legacy-brief-b',
       limit: 10,
-      days: 365
+      from: '2026-01-15T00:00:00.000Z',
+      to: '2026-01-15T23:59:59.999Z'
     });
 
     expect(result.checkpoints).toHaveLength(3);
@@ -1897,7 +1897,8 @@ Work without a plan`;
     const result = await recall({
       workspace: PLAN_DIR,
       limit: 10,
-      days: 365
+      from: '2026-01-15T00:00:00.000Z',
+      to: '2026-01-15T23:59:59.999Z'
     });
 
     expect(result.checkpoints).toHaveLength(3);
