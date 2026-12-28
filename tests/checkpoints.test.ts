@@ -54,11 +54,10 @@ async function withFrozenTime<T>(isoTimestamp: string, fn: () => Promise<T>): Pr
 }
 
 beforeEach(async () => {
-  tempDir = join(tmpdir(), `test-checkpoints-${Date.now()}-${Math.random().toString(36).slice(2)}`);
-  tempHome = join(tmpdir(), `test-checkpoints-home-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  tempDir = await mkdtemp(join(tmpdir(), 'test-checkpoints-'));
+  tempHome = await mkdtemp(join(tmpdir(), 'test-checkpoints-home-'));
   process.env.HOME = tempHome;
   delete process.env.USERPROFILE;
-  await mkdir(tempHome, { recursive: true });
   restoreCheckpointDependencies = __setCheckpointDependenciesForTests({
     getGitContext: () => ({ branch: 'main', commit: 'abc1234' }),
     getOsUsername: () => undefined,

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { join, isAbsolute } from 'path';
-import { rm, mkdir, writeFile, readFile, readdir } from 'fs/promises';
+import { rm, mkdir, mkdtemp, writeFile, readFile, readdir } from 'fs/promises';
 import { tmpdir } from 'os';
 import {
   getRegistryPath,
@@ -10,9 +10,8 @@ import {
   listRegisteredProjects,
 } from '../src/registry';
 
-// Each test run gets a unique temp directory to avoid collisions
-const TEST_DIR = join(tmpdir(), `test-registry-${Date.now()}-${Math.random().toString(36).slice(2)}`);
-const GOLDFISH_DIR = join(TEST_DIR, '.goldfish');
+let TEST_DIR: string;
+let GOLDFISH_DIR: string;
 
 // Flip the case of a Windows drive letter (C: -> c:). Returns the path
 // unchanged on POSIX, where paths have no drive letter and case is
@@ -24,7 +23,9 @@ function flipDriveLetterCase(path: string): string {
 }
 
 beforeEach(async () => {
-  await mkdir(GOLDFISH_DIR, { recursive: true });
+  TEST_DIR = await mkdtemp(join(tmpdir(), 'test-registry-'));
+  GOLDFISH_DIR = join(TEST_DIR, '.goldfish');
+  await mkdir(GOLDFISH_DIR);
 });
 
 afterEach(async () => {

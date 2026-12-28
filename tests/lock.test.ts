@@ -1,14 +1,15 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { acquireLock, withLock, tryAcquireLock, isStaleLock, isLockHeldError } from '../src/lock';
 import { join } from 'path';
-import { rm, mkdir, writeFile, unlink, utimes } from 'fs/promises';
+import { rm, mkdir, mkdtemp, writeFile, unlink, utimes } from 'fs/promises';
 import { tmpdir, hostname } from 'os';
 
-const TEST_DIR = join(tmpdir(), `test-locks-${Date.now()}`);
-const TEST_FILE = join(TEST_DIR, 'test.txt');
+let TEST_DIR: string;
+let TEST_FILE: string;
 
 beforeEach(async () => {
-  await mkdir(TEST_DIR, { recursive: true });
+  TEST_DIR = await mkdtemp(join(tmpdir(), 'test-locks-'));
+  TEST_FILE = join(TEST_DIR, 'test.txt');
 });
 
 afterEach(async () => {
